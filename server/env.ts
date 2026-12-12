@@ -15,7 +15,9 @@ if (!process.env.APP_ORIGIN && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
 // Server configuration comes from `.env` (see `.env.example`). Fail fast on a bad config.
 const schema = z
   .object({
-    DATABASE_URL: z.string().min(1, "DATABASE_URL is required (see .env.example)"),
+    // Under Vitest a placeholder is enough: unit tests never connect, and the API tests use TEST_DATABASE_URL
+    // (they are skipped without it, e.g. in GitHub Actions).
+    DATABASE_URL: process.env.VITEST ? z.string().default("postgres://localhost:5432/unused-in-tests") : z.string().min(1, "DATABASE_URL is required (see .env.example)"),
     PORT: z.coerce.number().int().positive().default(3001),
     /** Browser origin allowed to call the API with cookies (the Vite dev server by default). */
     APP_ORIGIN: z.string().default("http://localhost:8080"),

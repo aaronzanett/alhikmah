@@ -38,17 +38,17 @@ What changes on Vercel compared with running the server yourself:
 ## 1. Create the GitHub repository
 
 1. Open <https://github.com/new>.
-2. Name it **al-hikmah-deploy-vercel** (the name this folder already points to), choose **Private**, and leave
+2. Name it (this copy uses **alhikmah**), choose **Private**, and leave
    "Add a README", ".gitignore" and "license" **unticked**. It must start empty.
 3. Click **Create repository**.
 
-This folder's remotes are already set:
+This folder's remotes are already set (change `origin` with `git remote set-url origin <url>` if you named the repo differently):
 
 ```powershell
 git remote -v
 ```
 
-- `origin` → `aaronzanett/al-hikmah-deploy-vercel` (this copy pushes here)
+- `origin` → `aaronzanett/alhikmah` (this copy pushes here)
 - `original` → `aaronzanett/al-hikmah` (the original project, only for pulling updates)
 
 ## 2. Commit and push
@@ -75,7 +75,7 @@ If Git asks you to sign in, use your browser or a GitHub personal access token.
 
 ## 3. Create the Vercel project and the database
 
-1. Open <https://vercel.com/new>, sign in with GitHub, and **Import** `al-hikmah-deploy-vercel`. If it isn't listed,
+1. Open <https://vercel.com/new>, sign in with GitHub, and **Import** `alhikmah`. If it isn't listed,
    click "Adjust GitHub App Permissions" and give Vercel access to the repository.
 2. On the configure screen leave **Framework Preset: Other**. Don't change the build or output settings, because
    `vercel.json` sets them. Click **Deploy**.
@@ -181,6 +181,7 @@ then **Redeploy**. Every later `git push` to `main` deploys automatically.
 
 | What you see | Cause and fix |
 | --- | --- |
+| GitHub Actions: server tests fail with `DATABASE_URL ... received undefined` | Fixed in `server/env.ts`: under Vitest the URL may be missing. The API tests skip without `TEST_DATABASE_URL`. |
 | API returns 500, logs say `DATABASE_URL is required` | The database isn't connected to this environment, or you didn't redeploy after adding it (step 7). |
 | Logs mention `PAYMENT_PROVIDER` / sandbox, or `PAYMENT_WEBHOOK_SECRET is required` | Add the variables from step 6, then redeploy. |
 | 503 "akun demo masih memakai kata sandi bawaan" | Run step 5 against the Neon database. The site recovers within a minute. |
