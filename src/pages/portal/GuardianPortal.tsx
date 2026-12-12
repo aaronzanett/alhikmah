@@ -12,6 +12,8 @@ import {
   BookOpen,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { usePortalBills } from "@/hooks/use-portal-data";
+import { usePortalSummary } from "@/hooks/use-portal-data";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 16 },
@@ -29,13 +31,10 @@ const quickLinks = [
   { title: "Tabungan", desc: "Saldo & riwayat tabungan", url: "/portal/savings", icon: PiggyBank, color: "bg-purple-500/10 text-purple-600" },
 ];
 
-const recentBills = [
-  { name: "SPP Bulan Maret 2026", amount: "Rp 750.000", status: "unpaid", due: "31 Mar 2026" },
-  { name: "Biaya Seragam", amount: "Rp 350.000", status: "paid", due: "15 Feb 2026" },
-  { name: "SPP Bulan Februari 2026", amount: "Rp 750.000", status: "paid", due: "28 Feb 2026" },
-];
 
 const GuardianPortal = () => {
+  const summary = usePortalSummary();
+  const recentBills = usePortalBills().slice(0, 3);
   const { user } = useAuth();
 
   return (
@@ -55,12 +54,12 @@ const GuardianPortal = () => {
         {/* Child Info */}
         <div className="mt-5 p-4 rounded-xl bg-white/10 backdrop-blur-sm flex items-center gap-4">
           <div className="h-12 w-12 rounded-full bg-white/20 flex items-center justify-center font-bold text-lg">
-            MA
+            {summary.initials}
           </div>
           <div>
             <p className="text-xs text-primary-foreground/70">Putra/i Anda</p>
-            <p className="font-semibold">Muhammad Azzam Ridwan</p>
-            <p className="text-xs text-primary-foreground/70">NIS: 2024.001 · Kelas 10 IPA-A</p>
+            <p className="font-semibold">{summary.child?.name ?? "-"}</p>
+            <p className="text-xs text-primary-foreground/70">NIS: {summary.child?.nis ?? "-"} · Kelas {summary.child?.class ?? "-"}</p>
           </div>
         </div>
       </motion.div>
@@ -68,10 +67,10 @@ const GuardianPortal = () => {
       {/* Summary Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Kehadiran", value: "92%", sub: "Bulan ini", icon: CheckCircle2, color: "text-green-600" },
-          { label: "Rata-rata Nilai", value: "84.5", sub: "Semester ini", icon: TrendingUp, color: "text-blue-600" },
-          { label: "Tagihan Lunas", value: "5", sub: "dari 6 tagihan", icon: Receipt, color: "text-amber-600" },
-          { label: "Saldo Tabungan", value: "Rp 1,2 jt", sub: "Total tabungan", icon: PiggyBank, color: "text-purple-600" },
+          { label: "Kehadiran", value: summary.attendancePct, sub: "30 hari terakhir", icon: CheckCircle2, color: "text-green-600" },
+          { label: "Rata-rata Nilai", value: summary.averageScore, sub: summary.latestSemester || "Semester ini", icon: TrendingUp, color: "text-blue-600" },
+          { label: "Tagihan Lunas", value: String(summary.billsPaid), sub: `dari ${summary.billsTotal} tagihan`, icon: Receipt, color: "text-amber-600" },
+          { label: "Saldo Tabungan", value: summary.savingsBalance, sub: "Total tabungan", icon: PiggyBank, color: "text-purple-600" },
         ].map((stat, i) => (
           <motion.div
             key={stat.label}

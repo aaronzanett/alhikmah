@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useMemo, useRef } from "react";
+import { useStore } from "@/lib/store";
+import { reportCardConfigStore, reportCardTemplateStore, type ReportCardTemplate } from "@/data/settingsData";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,15 +11,19 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
+import { uploadDataUrl } from "@/lib/uploads";
 import {
-  GraduationCap, FileText, Palette, Eye, Save, RotateCcw,
-  Building2, User, Stamp, Printer, ChevronDown, ChevronUp,
+  GraduationCap, FileText, Eye, Save, RotateCcw,
+  Building2, Stamp, Printer, ChevronDown, ChevronUp,
   Plus, Trash2, GripVertical, Settings2, BookOpen, Award,
   Download, FileDown, Upload, File, FileType2, Clock, X,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useListFilter, usePagination } from "@/hooks/use-list-controls";
+import { FilterBar, Paginator } from "@/components/data/ListControls";
 import {
-  exportReportDocx, exportReportPdf, loadReportConfig, saveReportConfig,
+  exportReportDocx, exportReportPdf,
   type StudentReportData, type ReportConfig as ExportReportConfig,
 } from "@/lib/reportCardExport";
 
@@ -32,7 +38,7 @@ interface UploadedTemplate {
   type: "pdf" | "docx";
   size: number;
   uploadedAt: string;
-  dataUrl: string; // base64 data URL
+  dataUrl: string; // link to the stored file ("/api/files/<id>"); older templates may still hold a data URL
   isActive: boolean;
 }
 
@@ -133,23 +139,6 @@ const scaleColor = (min: number) => {
   return "bg-destructive";
 };
 
-// ─── Template Storage ───
-const TEMPLATES_KEY = "report-card-templates";
-
-function loadTemplates(): UploadedTemplate[] {
-  try {
-    const raw = localStorage.getItem(TEMPLATES_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch { return []; }
-}
-
-function saveTemplates(templates: UploadedTemplate[]) {
-  try {
-    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(templates));
-  } catch (e) {
-    console.warn("Failed to save templates (storage limit):", e);
-  }
-}
 
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -385,29 +374,39 @@ const sampleStudentData: StudentReportData = {
 const ReportCardSettings = () => {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [config, setConfig] = useState<ReportConfig>(() => {
-    const saved = loadReportConfig();
-    return saved ? { ...defaultConfig, ...saved } as ReportConfig : defaultConfig;
-  });
+  // Saved for the whole institution (database), every change is kept automatically.
+  const savedConfig = useStore(reportCardConfigStore).config as Partial<ReportConfig> | null;
+  const config = useMemo(() => ({ ...defaultConfig, ...(savedConfig ?? {}) }) as ReportConfig, [savedConfig]);
+  const setConfig = (fn: (prev: ReportConfig) => ReportConfig) => reportCardConfigStore.set((prev) => ({ config: fn({ ...defaultConfig, ...((prev.config as Partial<ReportConfig>) ?? {}) } as ReportConfig) }));
   const [showPreview, setShowPreview] = useState(true);
   const [expandedSection, setExpandedSection] = useState<string | null>("institution");
   const [exporting, setExporting] = useState(false);
-  const [templates, setTemplates] = useState<UploadedTemplate[]>(() => loadTemplates());
+  const templates = useStore(reportCardTemplateStore) as unknown as UploadedTemplate[];
+  const setTemplates = (next: UploadedTemplate[]) => reportCardTemplateStore.set(next as unknown as ReportCardTemplate[]);
+  const tmplFilter = useListFilter(templates, {
+    search: (t) => t.name,
+    searchPlaceholder: "Cari nama template...",
+    filters: [
+      { key: "type", label: "Format", get: (t) => t.type.toUpperCase() },
+      { key: "active", label: "Status", get: (t) => (t.isActive ? "Aktif" : "Tidak aktif") },
+    ],
+    dateRange: { label: "Diunggah", get: (t) => t.uploadedAt },
+  });
+  const tmplPager = usePagination(tmplFilter.filtered);
   const [previewTemplate, setPreviewTemplate] = useState<UploadedTemplate | null>(null);
 
-  useEffect(() => { saveReportConfig(config as ExportReportConfig); }, [config]);
 
   const update = <K extends keyof ReportConfig>(key: K, value: ReportConfig[K]) => {
     setConfig(prev => ({ ...prev, [key]: value }));
   };
 
-  const updateScale = (idx: number, field: keyof GradeScale, value: any) => {
+  const updateScale = (idx: number, field: keyof GradeScale, value: GradeScale[keyof GradeScale]) => {
     const updated = [...config.gradeScales];
     updated[idx] = { ...updated[idx], [field]: field === "min" || field === "max" ? Number(value) : value };
     update("gradeScales", updated);
   };
 
-  const updateWeight = (idx: number, field: keyof ExamWeight, value: any) => {
+  const updateWeight = (idx: number, field: keyof ExamWeight, value: ExamWeight[keyof ExamWeight]) => {
     const updated = [...config.examWeights];
     updated[idx] = { ...updated[idx], [field]: field === "weight" ? Number(value) : value };
     update("examWeights", updated);
@@ -433,12 +432,12 @@ const ReportCardSettings = () => {
       toast({ title: "Total bobot harus 100%", description: `Saat ini: ${totalWeight}%`, variant: "destructive" });
       return;
     }
-    saveReportConfig(config as ExportReportConfig);
+    reportCardConfigStore.set({ config });
     toast({ title: "Pengaturan rapor berhasil disimpan" });
   };
 
   const handleReset = () => {
-    setConfig(defaultConfig);
+    reportCardConfigStore.set({ config: defaultConfig });
     toast({ title: "Pengaturan dikembalikan ke default" });
   };
 
@@ -473,20 +472,25 @@ const ReportCardSettings = () => {
     }
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      let url: string;
+      try {
+        url = await uploadDataUrl(reader.result as string);
+      } catch (err) {
+        toast({ title: "Template gagal diunggah", description: err instanceof Error ? err.message : "Coba lagi.", variant: "destructive" });
+        return;
+      }
       const newTemplate: UploadedTemplate = {
         id: crypto.randomUUID(),
         name: file.name,
         type: ext as "pdf" | "docx",
         size: file.size,
         uploadedAt: new Date().toISOString(),
-        dataUrl: reader.result as string,
+        dataUrl: url,
         isActive: false,
       };
-
-      const updated = [...templates, newTemplate];
-      setTemplates(updated);
-      saveTemplates(updated);
+      // Read the latest list: other uploads may have finished while this one was sent.
+      setTemplates([...(reportCardTemplateStore.get() as unknown as UploadedTemplate[]), newTemplate]);
       toast({ title: "Template berhasil diunggah", description: file.name });
     };
     reader.readAsDataURL(file);
@@ -497,7 +501,6 @@ const ReportCardSettings = () => {
   const setActiveTemplate = (id: string) => {
     const updated = templates.map(t => ({ ...t, isActive: t.id === id }));
     setTemplates(updated);
-    saveTemplates(updated);
     setPreviewTemplate(updated.find(t => t.id === id) || null);
     toast({ title: "Template aktif diperbarui" });
   };
@@ -505,7 +508,6 @@ const ReportCardSettings = () => {
   const deleteTemplate = (id: string) => {
     const updated = templates.filter(t => t.id !== id);
     setTemplates(updated);
-    saveTemplates(updated);
     if (previewTemplate?.id === id) setPreviewTemplate(null);
     toast({ title: "Template dihapus" });
   };
@@ -519,7 +521,7 @@ const ReportCardSettings = () => {
 
   const activeTemplate = templates.find(t => t.isActive);
 
-  const Section = ({ id, title, icon: Icon, children }: { id: string; title: string; icon: any; children: React.ReactNode }) => {
+  const Section = ({ id, title, icon: Icon, children }: { id: string; title: string; icon: LucideIcon; children: React.ReactNode }) => {
     const isOpen = expandedSection === id;
     return (
       <div className="bg-card border rounded-xl shadow-card overflow-hidden">
@@ -635,7 +637,8 @@ const ReportCardSettings = () => {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {templates.map(tmpl => (
+                    <FilterBar state={tmplFilter} />
+                    {tmplPager.pageRows.map(tmpl => (
                       <div
                         key={tmpl.id}
                         className={cn(
@@ -693,6 +696,7 @@ const ReportCardSettings = () => {
                         </div>
                       </div>
                     ))}
+                    <Paginator state={tmplPager} unit="template" className="border rounded-xl" />
                   </div>
                 )}
               </div>

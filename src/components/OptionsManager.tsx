@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useStore } from "@/lib/store";
+import { optionListsStore } from "@/data/settingsData";
 import { Plus, Pencil, Trash2, Settings2, X, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,22 +14,19 @@ export interface ManagedOption {
   label: string;
 }
 
+/** An editable dropdown list shared by all staff (stored in the database under `option_lists`). */
 export function useManagedOptions(storageKey: string, defaults: ManagedOption[]) {
-  const [options, setOptions] = useState<ManagedOption[]>(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (_e) { /* ignore */ }
-    return defaults;
-  });
-
-  useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(options)); } catch (_e) { /* ignore */ }
-  }, [storageKey, options]);
-
+  const lists = useStore(optionListsStore);
+  const stored = lists[storageKey];
+  const options = stored && stored.length > 0 ? stored : defaults;
+  const setOptions = useCallback(
+    (next: ManagedOption[] | ((prev: ManagedOption[]) => ManagedOption[])) =>
+      optionListsStore.set((prev) => {
+        const current = prev[storageKey]?.length ? prev[storageKey] : defaults;
+        return { ...prev, [storageKey]: typeof next === "function" ? next(current) : next };
+      }),
+    [storageKey, defaults],
+  );
   return [options, setOptions] as const;
 }
 
@@ -126,11 +125,11 @@ export function OptionsManager({ title, description, triggerLabel, options, onCh
                           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleSaveEdit(); } }}
                         />
                         <div className="flex items-center gap-1 shrink-0">
-                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleSaveEdit}>
-                            <Check className="h-3.5 w-3.5" />
+                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleSaveEdit} aria-label="Simpan perubahan">
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
-                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingValue(null)}>
-                            <X className="h-3.5 w-3.5" />
+                          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingValue(null)} aria-label="Batal">
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </Button>
                         </div>
                       </>

@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import tailwindcssAnimate from "tailwindcss-animate";
 
 export default {
   darkMode: ["class"],
@@ -14,8 +15,9 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ["'Plus Jakarta Sans'", "system-ui", "sans-serif"],
-        display: ["'Amiri'", "serif"],
+        sans: ["'Source Sans 3'", "system-ui", "sans-serif"],
+        display: ["'Newsreader'", "Georgia", "serif"],
+        arabic: ["'Amiri'", "'Traditional Arabic'", "serif"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -105,5 +107,5 @@ export default {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [tailwindcssAnimate],
 } satisfies Config;

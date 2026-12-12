@@ -6,15 +6,15 @@ import {
   Receipt,
   PiggyBank,
   Calendar,
-  ChevronRight,
   TrendingUp,
   CheckCircle2,
-  AlertCircle,
   BookOpen,
   Award,
   Clock,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useRecentGrades, useTodaySchedule } from "@/hooks/use-portal-data";
+import { usePortalSummary } from "@/hooks/use-portal-data";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 16 },
@@ -33,20 +33,12 @@ const quickLinks = [
   { title: "Tabungan", desc: "Saldo & riwayat tabungan", url: "/student/savings", icon: PiggyBank, color: "bg-purple-500/10 text-purple-600" },
 ];
 
-const todaySchedule = [
-  { time: "07:00 - 08:30", subject: "Matematika", teacher: "Ust. Budi", room: "Ruang 10-A" },
-  { time: "08:30 - 10:00", subject: "Bahasa Arab", teacher: "Ust. Hamid", room: "Ruang 10-A" },
-  { time: "10:15 - 11:45", subject: "Fiqih", teacher: "Ust. Yusuf", room: "Ruang 10-A" },
-  { time: "13:00 - 14:30", subject: "Tahfidz Al-Qur'an", teacher: "Ust. Ahmad Kholid", room: "Masjid" },
-];
 
-const recentGrades = [
-  { subject: "Bahasa Arab", type: "Ulangan Harian", score: 92, date: "5 Mar 2026" },
-  { subject: "Matematika", type: "UTS", score: 85, date: "3 Mar 2026" },
-  { subject: "Fiqih", type: "Ulangan Harian", score: 88, date: "1 Mar 2026" },
-];
 
 const StudentPortal = () => {
+  const summary = usePortalSummary();
+  const todaySchedule = useTodaySchedule();
+  const recentGrades = useRecentGrades(3);
   const { user } = useAuth();
 
   return (
@@ -66,11 +58,11 @@ const StudentPortal = () => {
         <div className="mt-5 grid grid-cols-2 gap-3">
           <div className="p-3 rounded-xl bg-white/10 backdrop-blur-sm">
             <p className="text-[11px] text-primary-foreground/70">Kelas</p>
-            <p className="font-semibold text-sm">10 IPA-A</p>
+            <p className="font-semibold text-sm">{summary.child?.class ?? "-"}</p>
           </div>
           <div className="p-3 rounded-xl bg-white/10 backdrop-blur-sm">
             <p className="text-[11px] text-primary-foreground/70">Kamar Asrama</p>
-            <p className="font-semibold text-sm">201 - Zaid bin Tsabit</p>
+            <p className="font-semibold text-sm">{summary.child?.room ?? "-"}</p>
           </div>
         </div>
       </motion.div>
@@ -78,10 +70,10 @@ const StudentPortal = () => {
       {/* Summary Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Kehadiran", value: "92%", sub: "Bulan ini", icon: CheckCircle2, color: "text-green-600" },
-          { label: "Rata-rata Nilai", value: "84.5", sub: "Semester ini", icon: TrendingUp, color: "text-blue-600" },
-          { label: "Hafalan", value: "15 Juz", sub: "Progress tahfidz", icon: BookOpen, color: "text-primary" },
-          { label: "Saldo Tabungan", value: "Rp 1,2 jt", sub: "Total tabungan", icon: PiggyBank, color: "text-purple-600" },
+          { label: "Kehadiran", value: summary.attendancePct, sub: "30 hari terakhir", icon: CheckCircle2, color: "text-green-600" },
+          { label: "Rata-rata Nilai", value: summary.averageScore, sub: summary.latestSemester || "Semester ini", icon: TrendingUp, color: "text-blue-600" },
+          { label: "Hafalan", value: `${summary.hafalan} Juz`, sub: "Progress tahfidz", icon: BookOpen, color: "text-primary" },
+          { label: "Saldo Tabungan", value: summary.savingsBalance, sub: "Total tabungan", icon: PiggyBank, color: "text-purple-600" },
         ].map((stat, i) => (
           <motion.div
             key={stat.label}

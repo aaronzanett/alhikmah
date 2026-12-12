@@ -1,12 +1,22 @@
+import { currentSemester, semesterOptions } from "@/lib/semesters";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search, Plus, MoreHorizontal, ChevronLeft, ChevronRight,
-  Pencil, Trash2, Filter, Users, Award, TrendingUp, GraduationCap,
-  X, Download, Share2, FileText, Eye, Command, BookOpen,
+  Pencil, Filter, Users, Award, TrendingUp, GraduationCap,
+  X, Download, Share2, Eye, BookOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
+import type { Row } from "@/components/CrudPage";
+import { diffRecords, useAudit } from "@/lib/audit";
+import { useAuth } from "@/contexts/AuthContext";
+import { useBranch } from "@/contexts/BranchContext";
+import { useStore } from "@/lib/store";
+import { gradeStore, type GradeEntry } from "@/data/schoolData";
+import { studentStore } from "@/data/studentStore";
+
+type BadgeVariant = BadgeProps["variant"];
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -27,177 +37,12 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { usePagination } from "@/hooks/use-list-controls";
+import { Paginator } from "@/components/data/ListControls";
 import { createPortal } from "react-dom";
 
-interface GradeEntry {
-  id: string;
-  studentId: string;
-  student: string;
-  class: string;
-  dormitory: string;
-  subject: string;
-  semester: string;
-  type: string;
-  score: number;
-  grade: string;
-  lastModifiedBy?: string;
-  lastModifiedAt?: string;
-}
 
-const allSemesters = [
-  "Ganjil 2023", "Genap 2023",
-  "Ganjil 2024", "Genap 2024",
-  "Ganjil 2025", "Genap 2025",
-];
 
-const mockGrades: GradeEntry[] = [
-  // Ahmad Fauzi - X-A - Al-Farabi (8 subjects)
-  { id: "G001", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Ganjil 2024", type: "Tugas", score: 82, grade: "A-" },
-  { id: "G002", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Ganjil 2024", type: "UTS", score: 85, grade: "A" },
-  { id: "G003", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Ganjil 2024", type: "UAS", score: 88, grade: "A" },
-  { id: "G004", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Matematika", semester: "Ganjil 2024", type: "Tugas", score: 75, grade: "B+" },
-  { id: "G005", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Matematika", semester: "Ganjil 2024", type: "UTS", score: 78, grade: "B+" },
-  { id: "G006", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Matematika", semester: "Ganjil 2024", type: "UAS", score: 82, grade: "A-" },
-  { id: "G007", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "Tugas", score: 88, grade: "A" },
-  { id: "G008", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UTS", score: 90, grade: "A" },
-  { id: "G009", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UAS", score: 92, grade: "A" },
-  { id: "G010", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "Tugas", score: 93, grade: "A" },
-  { id: "G011", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UTS", score: 95, grade: "A+" },
-  { id: "G012", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UAS", score: 96, grade: "A+" },
-  { id: "G013", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Ganjil 2024", type: "UTS", score: 86, grade: "A" },
-  { id: "G014", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Ganjil 2024", type: "UAS", score: 88, grade: "A" },
-  { id: "G015", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "IPA", semester: "Ganjil 2024", type: "Tugas", score: 80, grade: "A-" },
-  { id: "G016", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "IPA", semester: "Ganjil 2024", type: "UTS", score: 77, grade: "B+" },
-  { id: "G017", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "IPA", semester: "Ganjil 2024", type: "UAS", score: 81, grade: "A-" },
-  { id: "G018", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Bahasa Indonesia", semester: "Ganjil 2024", type: "UTS", score: 83, grade: "A-" },
-  { id: "G019", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Bahasa Indonesia", semester: "Ganjil 2024", type: "UAS", score: 85, grade: "A" },
-  { id: "G020", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Bahasa Inggris", semester: "Ganjil 2024", type: "UTS", score: 79, grade: "B+" },
-  { id: "G021", studentId: "S001", student: "Ahmad Fauzi", class: "X-A", dormitory: "Al-Farabi", subject: "Bahasa Inggris", semester: "Ganjil 2024", type: "UAS", score: 82, grade: "A-" },
-
-  // Siti Aisyah - X-A - Khadijah
-  { id: "G022", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Fiqih", semester: "Ganjil 2024", type: "Tugas", score: 90, grade: "A" },
-  { id: "G023", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Fiqih", semester: "Ganjil 2024", type: "UTS", score: 92, grade: "A" },
-  { id: "G024", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Fiqih", semester: "Ganjil 2024", type: "UAS", score: 90, grade: "A" },
-  { id: "G025", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "Tugas", score: 85, grade: "A" },
-  { id: "G026", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "UTS", score: 88, grade: "A" },
-  { id: "G027", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "UAS", score: 91, grade: "A" },
-  { id: "G028", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UTS", score: 86, grade: "A" },
-  { id: "G029", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UAS", score: 89, grade: "A" },
-  { id: "G030", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UTS", score: 88, grade: "A" },
-  { id: "G031", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UAS", score: 91, grade: "A" },
-  { id: "G032", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Hadits", semester: "Ganjil 2024", type: "UTS", score: 84, grade: "A-" },
-  { id: "G033", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "Hadits", semester: "Ganjil 2024", type: "UAS", score: 87, grade: "A" },
-  { id: "G034", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "IPA", semester: "Ganjil 2024", type: "Tugas", score: 91, grade: "A" },
-  { id: "G035", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "IPA", semester: "Ganjil 2024", type: "UTS", score: 89, grade: "A" },
-  { id: "G036", studentId: "S002", student: "Siti Aisyah", class: "X-A", dormitory: "Khadijah", subject: "IPA", semester: "Ganjil 2024", type: "UAS", score: 93, grade: "A" },
-
-  // Muhammad Rizki - XI-A - Al-Farabi
-  { id: "G037", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UTS", score: 95, grade: "A+" },
-  { id: "G038", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UAS", score: 97, grade: "A+" },
-  { id: "G039", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Ganjil 2024", type: "Tugas", score: 70, grade: "B" },
-  { id: "G040", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Ganjil 2024", type: "UTS", score: 72, grade: "B" },
-  { id: "G041", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Ganjil 2024", type: "UAS", score: 75, grade: "B+" },
-  { id: "G042", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "IPA", semester: "Ganjil 2024", type: "UTS", score: 80, grade: "A-" },
-  { id: "G043", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "IPA", semester: "Ganjil 2024", type: "UAS", score: 83, grade: "A-" },
-  { id: "G044", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Ganjil 2024", type: "Tugas", score: 78, grade: "B+" },
-  { id: "G045", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Ganjil 2024", type: "UTS", score: 80, grade: "A-" },
-  { id: "G046", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Ganjil 2024", type: "UAS", score: 82, grade: "A-" },
-  { id: "G047", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Matematika", semester: "Ganjil 2024", type: "UTS", score: 68, grade: "B-" },
-  { id: "G048", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Matematika", semester: "Ganjil 2024", type: "UAS", score: 72, grade: "B" },
-  { id: "G049", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UTS", score: 85, grade: "A" },
-  { id: "G050", studentId: "S003", student: "Muhammad Rizki", class: "XI-A", dormitory: "Al-Farabi", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UAS", score: 87, grade: "A" },
-
-  // Fatimah Zahra - XII-A - Khadijah
-  { id: "G051", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Ganjil 2024", type: "Tugas", score: 78, grade: "B+" },
-  { id: "G052", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Ganjil 2024", type: "UTS", score: 80, grade: "A-" },
-  { id: "G053", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Ganjil 2024", type: "UAS", score: 84, grade: "A-" },
-  { id: "G054", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Fiqih", semester: "Ganjil 2024", type: "UTS", score: 88, grade: "A" },
-  { id: "G055", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Fiqih", semester: "Ganjil 2024", type: "UAS", score: 90, grade: "A" },
-  { id: "G056", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "Tugas", score: 73, grade: "B" },
-  { id: "G057", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "UTS", score: 76, grade: "B+" },
-  { id: "G058", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "UAS", score: 79, grade: "B+" },
-  { id: "G059", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UTS", score: 90, grade: "A" },
-  { id: "G060", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UAS", score: 92, grade: "A" },
-  { id: "G061", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UTS", score: 82, grade: "A-" },
-  { id: "G062", studentId: "S004", student: "Fatimah Zahra", class: "XII-A", dormitory: "Khadijah", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UAS", score: 85, grade: "A" },
-
-  // Umar Hadi - XI-B - Ibn Sina
-  { id: "G063", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "IPA", semester: "Ganjil 2024", type: "Tugas", score: 62, grade: "C+" },
-  { id: "G064", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "IPA", semester: "Ganjil 2024", type: "UTS", score: 65, grade: "C+" },
-  { id: "G065", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "IPA", semester: "Ganjil 2024", type: "UAS", score: 70, grade: "B" },
-  { id: "G066", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Matematika", semester: "Ganjil 2024", type: "Tugas", score: 58, grade: "C" },
-  { id: "G067", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Matematika", semester: "Ganjil 2024", type: "UTS", score: 60, grade: "C" },
-  { id: "G068", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Matematika", semester: "Ganjil 2024", type: "UAS", score: 68, grade: "B-" },
-  { id: "G069", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Fiqih", semester: "Ganjil 2024", type: "UTS", score: 75, grade: "B+" },
-  { id: "G070", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Fiqih", semester: "Ganjil 2024", type: "UAS", score: 78, grade: "B+" },
-  { id: "G071", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "Tugas", score: 70, grade: "B" },
-  { id: "G072", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UTS", score: 72, grade: "B" },
-  { id: "G073", studentId: "S005", student: "Umar Hadi", class: "XI-B", dormitory: "Ibn Sina", subject: "Bahasa Arab", semester: "Ganjil 2024", type: "UAS", score: 74, grade: "B" },
-
-  // Khadijah Nur - X-B - Khadijah
-  { id: "G074", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "Tugas", score: 88, grade: "A" },
-  { id: "G075", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "UTS", score: 90, grade: "A" },
-  { id: "G076", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "Matematika", semester: "Ganjil 2024", type: "UAS", score: 93, grade: "A" },
-  { id: "G077", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "Fiqih", semester: "Ganjil 2024", type: "UTS", score: 87, grade: "A" },
-  { id: "G078", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "Fiqih", semester: "Ganjil 2024", type: "UAS", score: 89, grade: "A" },
-  { id: "G079", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "IPA", semester: "Ganjil 2024", type: "Tugas", score: 92, grade: "A" },
-  { id: "G080", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "IPA", semester: "Ganjil 2024", type: "UTS", score: 90, grade: "A" },
-  { id: "G081", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "IPA", semester: "Ganjil 2024", type: "UAS", score: 94, grade: "A" },
-  { id: "G082", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Ganjil 2024", type: "UTS", score: 85, grade: "A" },
-  { id: "G083", studentId: "S006", student: "Khadijah Nur", class: "X-B", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Ganjil 2024", type: "UAS", score: 88, grade: "A" },
-
-  // Ibrahim Malik - XII-B - Ibn Sina
-  { id: "G084", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Fiqih", semester: "Ganjil 2024", type: "Tugas", score: 85, grade: "A" },
-  { id: "G085", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Fiqih", semester: "Ganjil 2024", type: "UTS", score: 87, grade: "A" },
-  { id: "G086", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Fiqih", semester: "Ganjil 2024", type: "UAS", score: 85, grade: "A" },
-  { id: "G087", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Hadits", semester: "Ganjil 2024", type: "UTS", score: 82, grade: "A-" },
-  { id: "G088", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Hadits", semester: "Ganjil 2024", type: "UAS", score: 80, grade: "A-" },
-  { id: "G089", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UTS", score: 88, grade: "A" },
-  { id: "G090", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Al-Quran & Tajwid", semester: "Ganjil 2024", type: "UAS", score: 90, grade: "A" },
-  { id: "G091", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Matematika", semester: "Ganjil 2024", type: "Tugas", score: 74, grade: "B" },
-  { id: "G092", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Matematika", semester: "Ganjil 2024", type: "UTS", score: 76, grade: "B+" },
-  { id: "G093", studentId: "S007", student: "Ibrahim Malik", class: "XII-B", dormitory: "Ibn Sina", subject: "Matematika", semester: "Ganjil 2024", type: "UAS", score: 78, grade: "B+" },
-
-  // Aisyah Putri - X-C - Khadijah (Genap)
-  { id: "G094", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Bahasa Arab", semester: "Genap 2024", type: "Tugas", score: 74, grade: "B" },
-  { id: "G095", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Bahasa Arab", semester: "Genap 2024", type: "UTS", score: 76, grade: "B+" },
-  { id: "G096", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Bahasa Arab", semester: "Genap 2024", type: "UAS", score: 80, grade: "A-" },
-  { id: "G097", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Fiqih", semester: "Genap 2024", type: "UTS", score: 84, grade: "A-" },
-  { id: "G098", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Fiqih", semester: "Genap 2024", type: "UAS", score: 86, grade: "A" },
-  { id: "G099", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Matematika", semester: "Genap 2024", type: "Tugas", score: 78, grade: "B+" },
-  { id: "G100", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Matematika", semester: "Genap 2024", type: "UTS", score: 80, grade: "A-" },
-  { id: "G101", studentId: "S008", student: "Aisyah Putri", class: "X-C", dormitory: "Khadijah", subject: "Matematika", semester: "Genap 2024", type: "UAS", score: 83, grade: "A-" },
-
-  // Zainab Amira - XI-A - Khadijah (Genap)
-  { id: "G102", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Matematika", semester: "Genap 2024", type: "Tugas", score: 80, grade: "A-" },
-  { id: "G103", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Matematika", semester: "Genap 2024", type: "UTS", score: 82, grade: "A-" },
-  { id: "G104", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Matematika", semester: "Genap 2024", type: "UAS", score: 85, grade: "A" },
-  { id: "G105", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Genap 2024", type: "Tugas", score: 76, grade: "B+" },
-  { id: "G106", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Genap 2024", type: "UTS", score: 78, grade: "B+" },
-  { id: "G107", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Bahasa Inggris", semester: "Genap 2024", type: "UAS", score: 81, grade: "A-" },
-  { id: "G108", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Fiqih", semester: "Genap 2024", type: "UTS", score: 86, grade: "A" },
-  { id: "G109", studentId: "S009", student: "Zainab Amira", class: "XI-A", dormitory: "Khadijah", subject: "Fiqih", semester: "Genap 2024", type: "UAS", score: 88, grade: "A" },
-
-  // Bilal Hakim - XI-B - Al-Farabi (Genap)
-  { id: "G110", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Genap 2024", type: "Tugas", score: 92, grade: "A" },
-  { id: "G111", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Genap 2024", type: "UTS", score: 94, grade: "A+" },
-  { id: "G112", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Genap 2024", type: "UAS", score: 96, grade: "A+" },
-  { id: "G113", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Hadits", semester: "Genap 2024", type: "Tugas", score: 86, grade: "A" },
-  { id: "G114", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Hadits", semester: "Genap 2024", type: "UTS", score: 88, grade: "A" },
-  { id: "G115", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Hadits", semester: "Genap 2024", type: "UAS", score: 90, grade: "A" },
-  { id: "G116", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Genap 2024", type: "UTS", score: 84, grade: "A-" },
-  { id: "G117", studentId: "S010", student: "Bilal Hakim", class: "XI-B", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Genap 2024", type: "UAS", score: 86, grade: "A" },
-
-  // Yusuf Rahman - XII-A - Al-Farabi (Genap)
-  { id: "G118", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Genap 2024", type: "Praktik", score: 90, grade: "A" },
-  { id: "G119", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Genap 2024", type: "UTS", score: 91, grade: "A" },
-  { id: "G120", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Hadits", semester: "Genap 2024", type: "UAS", score: 93, grade: "A" },
-  { id: "G121", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Genap 2024", type: "UTS", score: 86, grade: "A" },
-  { id: "G122", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Fiqih", semester: "Genap 2024", type: "UAS", score: 88, grade: "A" },
-  { id: "G123", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Genap 2024", type: "Praktik", score: 94, grade: "A+" },
-  { id: "G124", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Genap 2024", type: "UTS", score: 92, grade: "A" },
-  { id: "G125", studentId: "S011", student: "Yusuf Rahman", class: "XII-A", dormitory: "Al-Farabi", subject: "Al-Quran & Tajwid", semester: "Genap 2024", type: "UAS", score: 95, grade: "A+" },
-];
 
 const examTypes = ["Tugas", "UTS", "UAS", "Praktik"];
 
@@ -249,7 +94,6 @@ function SemesterSlider({
   dataCountBySemester: Record<string, number>;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const selectedIdx = semesters.indexOf(selected);
 
   const scrollTo = (dir: "left" | "right") => {
     if (scrollRef.current) {
@@ -270,7 +114,7 @@ function SemesterSlider({
         className="flex items-center gap-2 overflow-x-auto scrollbar-hide py-1 px-1"
         style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
       >
-        {semesters.map((sem, idx) => {
+        {semesters.map((sem) => {
           const isActive = sem === selected;
           const count = dataCountBySemester[sem] || 0;
           return (
@@ -435,13 +279,14 @@ function StudentDetailModal({
   summary,
   activeSemester,
   allGrades,
+  allSemesters,
   onClose,
   onEdit,
-  onDelete,
 }: {
   summary: StudentSummary;
   activeSemester: string;
   allGrades: GradeEntry[];
+  allSemesters: string[];
   onClose: () => void;
   onEdit: (g: GradeEntry) => void;
   onDelete: (g: GradeEntry) => void;
@@ -458,7 +303,7 @@ function StudentDetailModal({
   const studentSemesters = useMemo(() => {
     const sems = [...new Set(studentAllGrades.map((g) => g.semester))];
     return allSemesters.filter((s) => sems.includes(s));
-  }, [studentAllGrades]);
+  }, [allSemesters, studentAllGrades]);
 
   const [modalSemester, setModalSemester] = useState(activeSemester);
 
@@ -498,7 +343,7 @@ function StudentDetailModal({
       navigator.share({ title: "Rapor Santri", text });
     } else {
       navigator.clipboard.writeText(text);
-      toast({ title: "Link rapor disalin ke clipboard" });
+      toast({ title: "Ringkasan rapor disalin ke clipboard" });
     }
   };
 
@@ -543,8 +388,8 @@ function StudentDetailModal({
               <Button size="sm" variant="outline" onClick={handleShare}>
                 <Share2 className="h-4 w-4 mr-1" /> Bagikan
               </Button>
-              <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
-                <X className="h-5 w-5 text-muted-foreground" />
+              <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted transition-colors" aria-label="Tutup">
+                <X className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -653,8 +498,8 @@ function StudentDetailModal({
                           <TableCell>
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
-                                <button className="p-1 rounded hover:bg-muted">
-                                  <MoreHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
+                                <button type="button" className="p-1 rounded hover:bg-muted" aria-label="Aksi nilai">
+                                  <MoreHorizontal className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                                 </button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
@@ -692,18 +537,33 @@ function StudentDetailModal({
 // ─── Main Grades Page ───
 const Grades = () => {
   const { toast } = useToast();
-  const [data, setData] = useState<GradeEntry[]>(mockGrades);
+  const audit = useAudit();
+  const { user } = useAuth();
+  const { scope } = useBranch();
+  const allGrades = useStore(gradeStore);
+  const setData = gradeStore.set;
+  // Branch scope: grades follow the student's branch.
+  const students = useStore(studentStore);
+  const branchOf = (name: string) => students.find((s) => s.name === name)?.branch ?? "";
+  // Linked by NIS; the name is only a fallback for rows saved before NIS was stored.
+  const data = useMemo(
+    () => scope(allGrades, (g) => (students.find((s) => s.nis === g.nis) ?? students.find((s) => s.name === g.student))?.branch),
+    [allGrades, scope, students],
+  );
+  const allSemesters = useMemo(() => semesterOptions(allGrades.map((g) => g.semester)), [allGrades]);
+  const latestWithData = useMemo(() => [...allSemesters].reverse().find((sem) => data.some((g) => g.semester === sem)), [allSemesters, data]);
   const [search, setSearch] = useState("");
   const [selectedClass, setSelectedClass] = useState("all");
   const [selectedDormitory, setSelectedDormitory] = useState("all");
-  const [selectedSemester, setSelectedSemester] = useState("Ganjil 2024");
-  const [page, setPage] = useState(1);
-  const [currentPageSize, setCurrentPageSize] = useState(10);
+  const [pickedSemester, setSelectedSemester] = useState<string | null>(null);
+  const selectedSemester = pickedSemester ?? latestWithData ?? currentSemester();
+  const [selectedSubject, setSelectedSubject] = useState("all");
+  const [selectedPredikat, setSelectedPredikat] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editItem, setEditItem] = useState<GradeEntry | null>(null);
   const [deleteItem, setDeleteItem] = useState<GradeEntry | null>(null);
-  const [formData, setFormData] = useState<Record<string, any>>({});
+  const [formData, setFormData] = useState<Row>({});
   const [selectedStudent, setSelectedStudent] = useState<StudentSummary | null>(null);
 
   const classes = [...new Set(data.map((g) => g.class))].sort();
@@ -718,7 +578,7 @@ const Grades = () => {
       map[sem] = studentIds.size;
     });
     return map;
-  }, [data]);
+  }, [data, allSemesters]);
 
   const filtered = useMemo(() => {
     let result = data.filter((g) => g.semester === selectedSemester);
@@ -728,8 +588,9 @@ const Grades = () => {
       const q = search.toLowerCase();
       result = result.filter((g) => g.student.toLowerCase().includes(q) || g.subject.toLowerCase().includes(q));
     }
+    if (selectedSubject !== "all") result = result.filter((g) => g.subject === selectedSubject);
     return result;
-  }, [data, selectedClass, selectedDormitory, selectedSemester, search]);
+  }, [data, selectedClass, selectedDormitory, selectedSemester, search, selectedSubject]);
 
   const studentSummaries = useMemo((): StudentSummary[] => {
     const map = new Map<string, GradeEntry[]>();
@@ -763,8 +624,13 @@ const Grades = () => {
   const overallAvg = totalStudents > 0 ? (studentSummaries.reduce((a, b) => a + b.avg, 0) / totalStudents).toFixed(1) : "0";
   const topStudent = studentSummaries[0];
 
-  const totalPages = Math.max(1, Math.ceil(studentSummaries.length / currentPageSize));
-  const paginatedStudents = studentSummaries.slice((page - 1) * currentPageSize, page * currentPageSize);
+  const predikatOf = (avg: number) => (avg >= 90 ? "Sangat Baik" : avg >= 80 ? "Baik" : avg >= 70 ? "Cukup" : "Kurang");
+  const shownSummaries = selectedPredikat === "all" ? studentSummaries : studentSummaries.filter((x) => predikatOf(x.avg) === selectedPredikat);
+  const pager = usePagination(shownSummaries);
+  const paginatedStudents = pager.pageRows;
+  const page = pager.page;
+  const currentPageSize = pager.pageSize;
+  const setPage = pager.setPage;
 
   const formFields = [
     { key: "student", label: "Santri", type: "text" as const, placeholder: "Nama santri" },
@@ -780,7 +646,7 @@ const Grades = () => {
 
   const openAdd = () => {
     setEditItem(null);
-    const defaults: Record<string, any> = {};
+    const defaults: Row = {};
     formFields.forEach((f) => { defaults[f.key] = ""; });
     defaults.semester = selectedSemester;
     setFormData(defaults);
@@ -801,11 +667,18 @@ const Grades = () => {
 
   const handleSave = () => {
     if (editItem) {
-      setData((prev) => prev.map((item) => item.id === editItem.id ? { ...item, ...formData, score: Number(formData.score) } as GradeEntry : item));
-      toast({ title: "Nilai berhasil diperbarui" });
+      const stamp = { lastModifiedBy: user?.name ?? "-", lastModifiedAt: new Date().toISOString().slice(0, 16).replace("T", " ") };
+      const next = { ...editItem, ...formData, score: Number(formData.score), ...stamp } as GradeEntry;
+      setData((prev) => prev.map((item) => item.id === editItem.id ? next : item));
+      const d = diffRecords({ ...editItem }, { ...next, lastModifiedBy: editItem.lastModifiedBy, lastModifiedAt: editItem.lastModifiedAt });
+      if (d.changed.length) {
+        audit({ module: "Nilai", action: "update", recordId: editItem.id, summary: `Nilai ${editItem.type} ${editItem.subject} ${editItem.student}: ${d.changed.map((k) => `${k} ${String(d.before[k])} → ${String(d.after[k])}`).join(", ")}`, before: d.before, after: d.after, branch: branchOf(editItem.student) });
+      }
+      toast({ title: "Nilai berhasil diperbarui", description: "Perubahan tercatat di log audit." });
     } else {
-      const newItem: GradeEntry = { ...formData, id: `G-${Date.now()}`, score: Number(formData.score) } as GradeEntry;
+      const newItem: GradeEntry = { ...formData, id: `G-${Date.now()}`, score: Number(formData.score), lastModifiedBy: user?.name ?? "-", lastModifiedAt: new Date().toISOString().slice(0, 16).replace("T", " ") } as GradeEntry;
       setData((prev) => [newItem, ...prev]);
+      audit({ module: "Nilai", action: "create", recordId: newItem.id, summary: `Nilai ${newItem.type} ${newItem.subject} ${newItem.student} = ${newItem.score}`, after: { ...newItem }, branch: branchOf(newItem.student) });
       toast({ title: "Nilai berhasil ditambahkan" });
     }
     setDialogOpen(false);
@@ -814,6 +687,7 @@ const Grades = () => {
   const handleDelete = () => {
     if (deleteItem) {
       setData((prev) => prev.filter((item) => item.id !== deleteItem.id));
+      audit({ module: "Nilai", action: "delete", recordId: deleteItem.id, summary: `Nilai ${deleteItem.type} ${deleteItem.subject} ${deleteItem.student} (${deleteItem.score}) dihapus`, before: { ...deleteItem }, branch: branchOf(deleteItem.student) });
       toast({ title: "Nilai berhasil dihapus" });
     }
     setDeleteOpen(false);
@@ -910,8 +784,22 @@ const Grades = () => {
             {dormitories.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
           </SelectContent>
         </Select>
-        {hasActiveFilters && (
-          <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground" onClick={resetFilters}>
+        <Select value={selectedSubject} onValueChange={setSelectedSubject}>
+          <SelectTrigger className="h-8 w-auto min-w-[110px] text-xs" aria-label="Mata pelajaran"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Semua Mapel</SelectItem>
+            {subjects.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={selectedPredikat} onValueChange={setSelectedPredikat}>
+          <SelectTrigger className="h-8 w-auto min-w-[110px] text-xs" aria-label="Predikat"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Semua Predikat</SelectItem>
+            {["Sangat Baik", "Baik", "Cukup", "Kurang"].map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {(hasActiveFilters || selectedSubject !== "all" || selectedPredikat !== "all") && (
+          <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground" onClick={() => { resetFilters(); setSelectedSubject("all"); setSelectedPredikat("all"); }}>
             Reset Filter
           </Button>
         )}
@@ -945,7 +833,7 @@ const Grades = () => {
             ) : (
               paginatedStudents.map((s, idx) => {
                 const predikat = s.avg >= 90 ? "Sangat Baik" : s.avg >= 80 ? "Baik" : s.avg >= 70 ? "Cukup" : "Kurang";
-                const predikatColor = s.avg >= 90 ? "default" : s.avg >= 80 ? "secondary" : s.avg >= 70 ? "outline" : "destructive";
+                const predikatColor: BadgeVariant = s.avg >= 90 ? "default" : s.avg >= 80 ? "secondary" : s.avg >= 70 ? "outline" : "destructive";
                 return (
                   <TableRow
                     key={s.studentId}
@@ -974,7 +862,7 @@ const Grades = () => {
                       <span className="text-sm font-semibold text-amber-600">{s.lowest}</span>
                     </TableCell>
                     <TableCell className="text-center">
-                      <Badge variant={predikatColor as any} className="text-[10px]">{predikat}</Badge>
+                      <Badge variant={predikatColor} className="text-[10px]">{predikat}</Badge>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{s.lastModifiedBy}</TableCell>
                     <TableCell>
@@ -989,44 +877,7 @@ const Grades = () => {
           </TableBody>
         </Table>
 
-        {/* Pagination */}
-        <div className="flex items-center justify-between px-4 py-3 border-t text-xs text-muted-foreground">
-          <div className="flex items-center gap-3">
-            <span>
-              {studentSummaries.length > 0
-                ? `Menampilkan ${(page - 1) * currentPageSize + 1}-${Math.min(page * currentPageSize, studentSummaries.length)} dari ${studentSummaries.length}`
-                : "Tidak ada data"}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground/70">Baris:</span>
-              <Select value={String(currentPageSize)} onValueChange={(v) => { setCurrentPageSize(Number(v)); setPage(1); }}>
-                <SelectTrigger className="h-7 w-[70px] text-xs"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {[5, 10, 15, 20, 25, 50].map((size) => (
-                    <SelectItem key={size} value={String(size)}>{size}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <button className="p-1 rounded hover:bg-muted disabled:opacity-30" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => i + 1).map((p) => (
-              <button
-                key={p}
-                onClick={() => setPage(p)}
-                className={cn("px-2 py-1 rounded", p === page ? "bg-primary text-primary-foreground font-medium" : "hover:bg-muted")}
-              >
-                {p}
-              </button>
-            ))}
-            <button className="p-1 rounded hover:bg-muted disabled:opacity-30" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        <Paginator state={pager} unit="santri" />
       </div>
 
       {/* Student Detail Modal */}
@@ -1035,6 +886,7 @@ const Grades = () => {
           summary={selectedStudent}
           activeSemester={selectedSemester}
           allGrades={data}
+          allSemesters={allSemesters}
           onClose={() => { setSelectedStudent(null); document.body.style.overflow = ""; }}
           onEdit={openEdit}
           onDelete={openDelete}

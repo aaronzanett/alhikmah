@@ -1,16 +1,32 @@
-import { useParams, Link, Navigate, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
+import { Loader2 } from "lucide-react";
+import NotFound from "@/pages/NotFound";
+import { useStoreStatus } from "@/lib/store";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Calendar, Clock, ArrowRight } from "lucide-react";
-import { allNewsItems } from "./News";
+import { newsStore, usePublishedNews } from "@/data/schoolData";
 
 export default function NewsDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const allNewsItems = usePublishedNews();
   const article = allNewsItems.find(n => n.id === id);
   const currentIndex = allNewsItems.findIndex(n => n.id === id);
 
-  if (!article) return <Navigate to="/news" replace />;
+  const status = useStoreStatus(newsStore);
+
+  if (!article) {
+    // The bundled articles show at once; wait for the server before deciding an article doesn't exist.
+    if (status === "idle" || status === "loading") {
+      return (
+        <div role="status" className="flex min-h-[50vh] items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Memuat berita…
+        </div>
+      );
+    }
+    return <NotFound title="Berita tidak ditemukan" message="Berita ini tidak ada, belum diterbitkan, atau sudah dihapus. Lihat berita lain di halaman Berita." />;
+  }
 
   const relatedArticles = allNewsItems.filter(n => n.id !== id).slice(0, 3);
 

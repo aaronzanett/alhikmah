@@ -1,9 +1,16 @@
+import { DataHealthBanner } from "@/components/data/DataHealth";
+import { useEffect } from "react";
 import { Outlet, Link } from "react-router-dom";
+import { RouteBoundary } from "@/components/RouteBoundary";
 import PublicNavbar from "@/components/PublicNavbar";
 import { LogoBrand } from "@/components/LogoBrand";
 import MaintenancePage from "@/components/MaintenancePage";
 import { useMaintenance } from "@/contexts/MaintenanceContext";
-import { Phone, Mail, MapPin, ShieldCheck, Instagram, Youtube, Facebook, Clock } from "lucide-react";
+import { ShieldCheck, Instagram, Youtube, Facebook, Twitter, Music2, Globe, Eye } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
+import { useStore } from "@/lib/store";
+import { siteProfileStore, socialStore } from "@/data/settingsData";
+import { useContactGroups } from "@/hooks/use-contact-info";
 import { Button } from "@/components/ui/button";
 
 const WhatsAppIcon = ({ className }: { className?: string }) => (
@@ -12,39 +19,75 @@ const WhatsAppIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+// Same destinations as the navbar: the home-page sections, then the separate pages.
 const footerLinks = [
   { label: "Tentang", href: "/#about" },
   { label: "Program", href: "/#programs" },
+  { label: "Galeri", href: "/#gallery" },
+  { label: "Berita", href: "/#news" },
   { label: "Pendaftaran", href: "/registration" },
-  { label: "Galeri", href: "/gallery" },
-  { label: "Berita", href: "/news" },
+  { label: "Tutorial", href: "/tutorial" },
+  { label: "Kebijakan Privasi", href: "/privacy" },
 ];
 
-const contacts = [
-  { icon: MapPin, value: "Jl. Pondok Pesantren No. 123, Kec. Cikarang, Kabupaten Bekasi, Jawa Barat 17530", isAddress: true },
-  { icon: Phone, value: "(021) 8888-1234" },
-  { icon: Mail, value: "info@alhikmah.sch.id" },
-  { icon: Clock, value: "Senin–Sabtu: 07.00–16.00 WIB" },
-];
 
-const socials = [
-  { icon: Instagram, label: "Instagram", username: "@pesantren.alhikmah", href: "https://instagram.com/pesantren.alhikmah" },
-  { icon: Youtube, label: "YouTube", username: "Pesantren Al-Hikmah Official", href: "https://youtube.com/@alhikmah" },
-  { icon: WhatsAppIcon, label: "WhatsApp", username: "+62 812-3456-7890", href: "https://wa.me/6281234567890" },
-];
+const SOCIAL_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  Instagram,
+  YouTube: Youtube,
+  Facebook,
+  "Twitter / X": Twitter,
+  TikTok: Music2,
+  WhatsApp: WhatsAppIcon,
+};
+
+/** Load the login screens in the background once the page is idle, so opening them never shows a loader. */
+function usePrefetchLogin() {
+  useEffect(() => {
+    const run = () => {
+      void import("@/pages/Login");
+      void import("@/pages/AdminLogin");
+    };
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(run, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(run, 2500);
+    return () => clearTimeout(t);
+  }, []);
+}
 
 export default function PublicLayout() {
+  usePrefetchLogin();
+  // Footer shows the first active entry of each contact group (edited in Admin › Kontak).
+  const contacts = useContactGroups().map((g) => ({ icon: g.icon, value: g.items[0].value, isAddress: g.title === "Alamat" }));
   const { isMaintenanceMode } = useMaintenance();
+  const { user } = useAuth();
+  const profile = useStore(siteProfileStore);
+  // Social links and footer text are edited in Admin › Pengaturan.
+  const socials = useStore(socialStore)
+    .filter((s) => s.isActive && s.url)
+    .map((s) => ({ icon: SOCIAL_ICONS[s.platform] ?? Globe, label: s.platform, username: s.username, href: s.url }));
+  // Signed-in staff can still check the site while it is in maintenance; everyone else sees the notice.
+  const isStaff = !!user && user.role !== "guardian" && user.role !== "student";
 
-  if (isMaintenanceMode) {
+  if (isMaintenanceMode && !isStaff) {
     return <MaintenancePage />;
   }
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
+      {isMaintenanceMode && (
+        <div role="status" className="flex items-center justify-center gap-2 bg-destructive px-4 py-2 text-center text-xs font-medium text-destructive-foreground">
+          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+          Mode pemeliharaan aktif — pengunjung melihat halaman pemeliharaan. Anda melihat situs karena masuk sebagai staf.
+        </div>
+      )}
       <PublicNavbar />
       <main className="flex-1">
-        <Outlet />
+        <RouteBoundary>
+          <div className="mx-auto max-w-7xl px-4 pt-3 empty:hidden"><DataHealthBanner /></div>
+          <Outlet />
+        </RouteBoundary>
       </main>
 
       {/* ─── Footer (matches Settings preview) ─── */}
@@ -54,9 +97,7 @@ export default function PublicLayout() {
             {/* Brand */}
             <div>
               <LogoBrand size="md" className="mb-4" />
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Mencetak generasi Qur'ani yang berilmu, beramal, dan berakhlak mulia sejak 1985.
-              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed">{profile.description}</p>
             </div>
 
             {/* Menu */}
@@ -112,22 +153,12 @@ export default function PublicLayout() {
 
           <div className="border-t mt-10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} Pesantren Al-Hikmah. All rights reserved.</p>
-            <div className="flex items-center gap-3">
-              {socials.map((s) => {
-                const Icon = s.icon;
-                return (
-                  <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer" className="h-7 w-7 rounded-full bg-muted flex items-center justify-center hover:bg-muted-foreground/20 transition-colors" title={s.label}>
-                    <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-                  </a>
-                );
-              })}
-              <Link to="/login/admin" className="ml-2">
-                <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground hover:text-foreground h-7">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Login Administrator
-                </Button>
+            <Button asChild variant="ghost" size="sm" className="h-9 gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+              <Link to="/login/admin">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Login Administrator
               </Link>
-            </div>
+            </Button>
           </div>
         </div>
       </footer>

@@ -1,3 +1,4 @@
+import { DataHealthBanner } from "@/components/data/DataHealth";
 import {
   GraduationCap,
   ClipboardList,
@@ -5,10 +6,11 @@ import {
   PiggyBank,
   User,
   Home,
-  Bell,
   LogOut,
   Calendar,
+  BookOpenCheck,
 } from "lucide-react";
+import { RouteBoundary } from "@/components/RouteBoundary";
 import { Link, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -19,6 +21,7 @@ const navItems = [
   { title: "Profil", url: "/student/profile", icon: User },
   { title: "Jadwal", url: "/student/schedule", icon: Calendar },
   { title: "Nilai", url: "/student/grades", icon: GraduationCap },
+  { title: "Tahfidz", url: "/student/tahfidz", icon: BookOpenCheck },
   { title: "Absensi", url: "/student/attendance", icon: ClipboardList },
   { title: "Tagihan", url: "/student/bills", icon: Receipt },
   { title: "Tabungan", url: "/student/savings", icon: PiggyBank },
@@ -44,11 +47,7 @@ export function StudentLayout() {
           </Link>
 
           <div className="flex items-center gap-2">
-            <button className="p-2 rounded-md hover:bg-muted transition-colors relative">
-              <Bell className="h-4 w-4 text-muted-foreground" />
-              <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-destructive" />
-            </button>
-            <div className="flex items-center gap-2 pl-2 border-l">
+            <div className="flex items-center gap-2">
               <div className="h-7 w-7 rounded-full gradient-primary flex items-center justify-center">
                 <span className="text-[10px] font-semibold text-primary-foreground">
                   {user?.avatar || "S"}
@@ -102,14 +101,17 @@ export function StudentLayout() {
 
           {/* Main Content */}
           <main className="flex-1 min-w-0 pt-4 md:pt-0">
-            <Outlet />
+            <RouteBoundary>
+              <DataHealthBanner />
+              <Outlet />
+            </RouteBoundary>
           </main>
         </div>
       </div>
 
       {/* Mobile Bottom Nav */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-card border-t">
-        <div className="grid grid-cols-7 h-16">
+        <div className="grid grid-cols-8 h-16">
           {navItems.map((item) => {
             const isActive = item.exact
               ? location.pathname === item.url

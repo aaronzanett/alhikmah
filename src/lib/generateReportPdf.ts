@@ -135,12 +135,12 @@ export const generateReportPdf = (data: ReportData) => {
     return objCount;
   };
 
-  const catalogId = addObj("<< /Type /Catalog /Pages 2 0 R >>");
-  const pagesId = addObj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-  const pageId = addObj(
+  addObj("<< /Type /Catalog /Pages 2 0 R >>");
+  addObj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  addObj(
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Contents 4 0 R /Resources << /Font << /Helvetica 5 0 R /Helvetica-Bold 6 0 R >> >> >>`
   );
-  const streamId = addObj(
+  addObj(
     `<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream`
   );
   addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
@@ -166,7 +166,7 @@ ${xrefOffset}
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `Rapor_${semester.replace(/[\s\/]/g, "_")}.pdf`;
+  a.download = `Rapor_${semester.replace(/[\s/]/g, "_")}.pdf`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

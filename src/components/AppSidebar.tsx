@@ -23,8 +23,23 @@ import {
   FileCheck,
   ClipboardList as ClipboardListIcon,
   PanelTop,
-  KeyRound,
+  Building,
   BookOpenCheck,
+  BookMarked,
+  ShieldAlert,
+  DoorOpen,
+  Stethoscope,
+  UsersRound,
+  UserSquare2,
+  CalendarClock,
+  GraduationCap as Toga,
+  CreditCard,
+  Banknote,
+  Bell,
+  MessagesSquare,
+  FileClock,
+  DatabaseBackup,
+  ShieldCheck,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import {
@@ -74,6 +89,28 @@ const academicItems: MenuItem[] = [
   { title: "Nilai / Grades", url: "/grades", icon: ClipboardList, permission: "grades.view" },
   { title: "Format Rapor / Report Card", url: "/report-card", icon: FileCheck, permission: "grades.view" },
   { title: "Absensi / Attendance", url: "/attendance", icon: ClipboardList, permission: "attendance.view" },
+  { title: "Tahfidz", url: "/tahfidz", icon: BookMarked, permission: "tahfidz.view" },
+  { title: "Guru / Teachers", url: "/teachers", icon: UserSquare2, permission: "teachers.view" },
+  { title: "Tutup Tahun Ajaran", url: "/academic-year", icon: CalendarClock, permission: "academic_year.manage" },
+  { title: "Alumni", url: "/alumni", icon: Toga, permission: "alumni.view" },
+];
+
+const studentAffairsItems: MenuItem[] = [
+  { title: "Kedisiplinan / Discipline", url: "/discipline", icon: ShieldAlert, permission: "discipline.view" },
+  { title: "Perizinan / Leave", url: "/leave", icon: DoorOpen, permission: "leave.view" },
+  { title: "Klinik / Clinic", url: "/clinic", icon: Stethoscope, permission: "clinic.view" },
+  { title: "Kunjungan / Visitors", url: "/visitors", icon: UsersRound, permission: "visitors.view" },
+];
+
+const communicationItems: MenuItem[] = [
+  { title: "Notifikasi / Notifications", url: "/notifications", icon: Bell, permission: "notifications.view" },
+  { title: "Pesan Wali / Messages", url: "/messages", icon: MessagesSquare, permission: "messages.view" },
+];
+
+const systemItems: MenuItem[] = [
+  { title: "Log Audit / Audit Trail", url: "/audit-log", icon: FileClock, permission: "audit.view" },
+  { title: "Backup", url: "/backup", icon: DatabaseBackup, permission: "backup.manage" },
+  { title: "Pelindungan Data (PDP)", url: "/data-protection", icon: ShieldCheck, permission: "privacy.manage" },
 ];
 
 const dormitoryItems: MenuItem[] = [
@@ -86,10 +123,13 @@ const financeItems: MenuItem[] = [
   { title: "Pembayaran / Payments", url: "/payments", icon: Wallet, permission: "payments.view" },
   { title: "Pengeluaran / Expenses", url: "/expenses", icon: Receipt, permission: "expenses.view" },
   { title: "Tabungan / Savings", url: "/savings", icon: PiggyBank, permission: "savings.view" },
+  { title: "Uang Saku / Pocket Money", url: "/pocket-money", icon: CreditCard, permission: "pocket_money.view" },
+  { title: "Honorarium / Payroll", url: "/payroll", icon: Banknote, permission: "payroll.view" },
 ];
 
 const contentItems: MenuItem[] = [
-  { title: "Hero Carousel", url: "/content/hero", icon: PanelTop, permission: "content_hero.view" },
+  { title: "Hero Beranda", url: "/content/hero", icon: PanelTop, permission: "content_hero.view" },
+  { title: "Konten Beranda", url: "/content/home", icon: Building, permission: "content_home.view" },
   { title: "Program / Programs", url: "/content/programs", icon: Layers, permission: "content_programs.view" },
   { title: "Pendaftaran / Registration", url: "/content/registration", icon: FileCheck, permission: "content_registration.view" },
   { title: "Galeri / Gallery", url: "/content/gallery", icon: Image, permission: "content_gallery.view" },
@@ -102,7 +142,8 @@ const registrationItems: MenuItem[] = [
 ];
 
 const developerItems: MenuItem[] = [
-  { title: "Kelola Tutorial / Manage Tutorial", url: "/manage-tutorial", icon: BookOpenCheck, permission: "settings.manage" },
+  { title: "Panel Developer", url: "/developer", icon: ShieldCheck, permission: "developer.access" },
+  { title: "Kelola Tutorial / Manage Tutorial", url: "/manage-tutorial", icon: BookOpenCheck, permission: "developer.access" },
 ];
 
 interface NavGroupProps {
@@ -198,6 +239,9 @@ export function AppSidebar() {
     content: true,
     registration: true,
     developer: true,
+    studentAffairs: true,
+    communication: true,
+    system: true,
   });
 
   const handleOpenChange = (key: string) => (open: boolean) => {
@@ -205,8 +249,8 @@ export function AppSidebar() {
   };
 
   const handleLogout = () => {
+    navigate("/login/admin", { replace: true });
     logout();
-    navigate("/login/admin");
   };
 
   // Filter main items based on permissions
@@ -220,6 +264,9 @@ export function AppSidebar() {
   const showContent = contentItems.some(item => can(item.permission));
   const showRegistration = registrationItems.some(item => can(item.permission));
   const showDeveloper = developerItems.some(item => can(item.permission));
+  const showStudentAffairs = studentAffairsItems.some(item => can(item.permission));
+  const showCommunication = communicationItems.some(item => can(item.permission));
+  const showSystem = systemItems.some(item => can(item.permission));
 
   return (
     <Sidebar collapsible="icon" className="border-r-0">
@@ -291,6 +338,16 @@ export function AppSidebar() {
           />
         )}
         
+        {showStudentAffairs && (
+          <NavGroup
+            label="Kesantrian / Student Affairs"
+            items={studentAffairsItems}
+            collapsed={collapsed}
+            open={openGroups.studentAffairs}
+            onOpenChange={handleOpenChange("studentAffairs")}
+          />
+        )}
+
         {showDormitory && (
           <NavGroup 
             label="Asrama / Dormitory" 
@@ -311,6 +368,16 @@ export function AppSidebar() {
           />
         )}
 
+        {showCommunication && (
+          <NavGroup
+            label="Komunikasi / Communication"
+            items={communicationItems}
+            collapsed={collapsed}
+            open={openGroups.communication}
+            onOpenChange={handleOpenChange("communication")}
+          />
+        )}
+
         {showContent && (
           <NavGroup 
             label="Konten Website / Content" 
@@ -328,6 +395,16 @@ export function AppSidebar() {
             collapsed={collapsed} 
             open={openGroups.registration} 
             onOpenChange={handleOpenChange("registration")} 
+          />
+        )}
+
+        {showSystem && (
+          <NavGroup
+            label="Sistem & Kepatuhan"
+            items={systemItems}
+            collapsed={collapsed}
+            open={openGroups.system}
+            onOpenChange={handleOpenChange("system")}
           />
         )}
 

@@ -1,10 +1,16 @@
-import { useState, useMemo, useRef } from "react";
+import { toast as sonnerToast } from "sonner";
+import { uploadImage } from "@/lib/uploads";
+import { LoadStateMessage } from "@/components/data/DataHealth";
+import { useDataHealth } from "@/lib/store";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
+import { useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import {
-  Search, Plus, MoreHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2,
+  Search, Plus, MoreHorizontal, Pencil, Trash2,
   Filter, Upload, ImageIcon, X, Download, Send, FileSpreadsheet, Eye, CheckCircle2,
   CheckSquare, Square, ListFilter,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,27 +35,51 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { ProgramPicker } from "@/components/forms/ProgramPicker";
 import { iconRegistry, iconKeys, getIconComponent } from "@/lib/iconMap";
+import { ALL_BRANCHES, useBranch } from "@/contexts/BranchContext";
+import { type AuditModule, diffRecords, useAudit } from "@/lib/audit";
+import { DEFAULT_PAGE_SIZE, usePagination } from "@/hooks/use-list-controls";
+import { Paginator } from "@/components/data/ListControls";
+import { today } from "@/lib/dates";
+
+// Rows are heterogeneous mock records; keeping the cell value loosely typed lets
+// each page render its own columns without casting at every call site.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type CellValue = any;
+export type Row = Record<string, CellValue>;
 
 export interface CrudColumn<T> {
   key: keyof T & string;
   label: string;
   className?: string;
-  render?: (value: any, item: T) => React.ReactNode;
+  render?: (value: CellValue, item: T) => React.ReactNode;
 }
 
 export interface CrudFormField {
   key: string;
   label: string;
-  type: "text" | "number" | "select" | "date" | "textarea" | "image" | "icon_select";
+  /** "multi": pick any number of options (stored as string[]; empty = applies to all). */
+  type: "text" | "email" | "password" | "number" | "select" | "date" | "textarea" | "image" | "icon_select" | "multi";
   options?: { value: string; label: string }[];
+  /** Select options that depend on other fields of the form (e.g. rooms of the chosen branch). */
+  getOptions?: (form: Record<string, unknown>) => { value: string; label: string }[];
+  /** Label for the "all" choice of a multi field. */
+  allLabel?: string;
+  /** Short help shown under the field. */
+  hint?: string;
   placeholder?: string;
+  /** For image fields: map a stored reference (e.g. "asset:key") to a displayable URL. */
+  resolveImage?: (value: string) => string;
 }
 
 export interface CrudFilter {
   key: string;
   label: string;
-  options: { value: string; label: string }[];
+  /** Fixed options. When omitted, options are derived from the unique values in the (branch-scoped) data. */
+  options?: { value: string; label: string }[];
+  /** Custom match for fields that are not plain strings (e.g. a list of programs). */
+  match?: (item: Record<string, unknown>, value: string) => boolean;
 }
 
 // Excel column mapping for import
@@ -67,22 +97,36 @@ export interface ExcelConfig<T> {
 }
 
 // ─── Image Upload Field Component ───
-function ImageUploadField({
+export function ImageUploadField({
   value,
   onChange,
   label,
+  resolveImage = (v: string) => v,
 }: {
   value: string;
   onChange: (url: string) => void;
   label: string;
+  resolveImage?: (value: string) => string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
+  // The image is stored on the server; the record keeps only its link (/api/files/…).
   const handleFile = (file: File) => {
-    if (!file.type.startsWith("image/")) return;
-    const url = URL.createObjectURL(file);
-    onChange(url);
+    if (!file.type.startsWith("image/")) {
+      sonnerToast.error("File ini bukan gambar.");
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      sonnerToast.error("Gambar terlalu besar (maks. 15 MB sebelum diperkecil).");
+      return;
+    }
+    setUploading(true);
+    uploadImage(file)
+      .then(onChange)
+      .catch((e: unknown) => sonnerToast.error("Gambar gagal diunggah", { description: e instanceof Error ? e.message : "Coba lagi." }))
+      .finally(() => setUploading(false));
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -99,11 +143,15 @@ function ImageUploadField({
   };
 
   return (
-    <div className="space-y-2">
-      {value ? (
+    <div className="space-y-2" aria-busy={uploading}>
+      {uploading ? (
+        <div role="status" className="flex h-40 items-center justify-center gap-2 rounded-lg border bg-muted/20 text-xs text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Mengunggah gambar…
+        </div>
+      ) : value ? (
         <div className="relative group">
           <img
-            src={value}
+            src={resolveImage(value)}
             alt={label}
             className="w-full h-40 object-cover rounded-lg border"
           />
@@ -147,7 +195,7 @@ function ImageUploadField({
               Klik atau seret gambar ke sini
             </p>
             <p className="text-[10px] text-muted-foreground/60 mt-0.5">
-              PNG, JPG, WebP (maks. 5MB)
+              PNG, JPG, WebP · diperkecil otomatis
             </p>
           </div>
         </div>
@@ -166,12 +214,14 @@ function ImageUploadField({
 export interface DetailField<T> {
   key: keyof T & string;
   label: string;
-  render?: (value: any, item: T) => React.ReactNode;
+  render?: (value: CellValue, item: T) => React.ReactNode;
   type?: "text" | "image" | "badge" | "long-text";
   fullWidth?: boolean;
+  /** For image fields: map a stored reference (e.g. "asset:key") to a displayable URL. */
+  resolveImage?: (value: string) => string;
 }
 
-interface CrudPageProps<T extends Record<string, any>> {
+interface CrudPageProps<T extends Row> {
   title: string;
   subtitle: string;
   columns: CrudColumn<T>[];
@@ -187,25 +237,95 @@ interface CrudPageProps<T extends Record<string, any>> {
   orderKey?: keyof T & string;
   detailFields?: DetailField<T>[];
   readOnly?: boolean;
+  /**
+   * Field holding the row's branch key. When set, rows are limited to the active
+   * branch scope, new/imported rows are stamped with that branch, and the branch
+   * form field is locked for branch-bound users.
+   */
+  branchKey?: keyof T & string;
+  /** When set, create/update/delete/import actions are written to the audit log. */
+  auditModule?: AuditModule;
+  /** Called after every mutation with the full (unscoped) dataset — use to persist to a store. */
+  onDataChange?: (rows: T[]) => void;
+  /** Optional element rendered between the header and the toolbar (e.g. summary cards). */
+  headerExtra?: React.ReactNode;
+  /** Extra toolbar buttons rendered before the "add" button. */
+  toolbarExtra?: React.ReactNode;
+  /** Date field (YYYY-MM-DD…) to filter with a from/to range in the filter bar. */
+  dateKey?: keyof T & string;
+  dateLabel?: string;
+  /** Derive computed fields (e.g. bill total) from the form before saving. */
+  normalize?: (row: T) => T;
+  /** Filters set from outside (e.g. clicking a group card above the table). A new object replaces the filter bar. */
+  presetFilters?: Record<string, string>;
+  /** Called when the filter bar changes, so outside controls can show what is selected. */
+  onFiltersChange?: (filters: Record<string, string>) => void;
+  /** Related data and links shown under the fields in the detail window (e.g. a guardian's children). */
+  detailExtra?: (item: T) => React.ReactNode;
+  /** Heading of the detail window. Defaults to "Detail Data". */
+  detailTitle?: (item: T) => string;
 }
 
-export function CrudPage<T extends Record<string, any>>({
+export function CrudPage<T extends Row>({
   title, subtitle, columns, initialData, formFields, searchPlaceholder,
-  searchKeys, idKey, addLabel, pageSize = 10, filters = [], excelConfig, orderKey, detailFields, readOnly = false,
+  searchKeys, idKey, addLabel, pageSize = DEFAULT_PAGE_SIZE, filters = [], excelConfig, orderKey, detailFields, readOnly = false,
+  branchKey, auditModule, onDataChange, headerExtra, toolbarExtra, normalize = (r: T) => r, dateKey, dateLabel = "Tanggal", presetFilters, onFiltersChange, detailExtra, detailTitle,
 }: CrudPageProps<T>) {
   const { toast } = useToast();
-  const [data, setData] = useState<T[]>(initialData);
+  const { branch, inScope } = useBranch();
+  const audit = useAudit();
+  const branchLocked = !!branchKey && branch !== ALL_BRANCHES;
+  const [data, setDataRaw] = useState<T[]>(initialData);
+  const health = useDataHealth();
+  // Follow the source list when it changes from outside (e.g. data arriving from the server).
+  const lastInitial = useRef(initialData);
+  useEffect(() => {
+    if (lastInitial.current === initialData) return;
+    lastInitial.current = initialData;
+    setDataRaw((prev) => (JSON.stringify(prev) === JSON.stringify(initialData) ? prev : initialData));
+  }, [initialData]);
+  const onDataChangeRef = useRef(onDataChange);
+  onDataChangeRef.current = onDataChange;
+  const setData = (updater: (prev: T[]) => T[]) => {
+    setDataRaw((prev) => {
+      const next = updater(prev);
+      queueMicrotask(() => onDataChangeRef.current?.(next));
+      return next;
+    });
+  };
+  const scopedData = useMemo(
+    () => (branchKey ? data.filter((r) => inScope(String(r[branchKey] ?? ""))) : data),
+    [data, branchKey, inScope],
+  );
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const visibleFilters = useMemo(
+    () => (branchLocked ? filters.filter((f) => f.key !== branchKey) : filters).map((f) => ({
+      ...f,
+      options: f.options ?? [...new Set(scopedData.map((r) => String(r[f.key] ?? "")).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, "id", { numeric: true }))
+        .map((v) => ({ value: v, label: v })),
+    })),
+    [filters, branchLocked, branchKey, scopedData],
+  );
+  const hasDetail = !!detailFields?.length;
+  const describe = (item: Row) => String(item.name ?? item.student ?? item.title ?? item[idKey] ?? "");
   const [detailItem, setDetailItem] = useState<T | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [currentPageSize, setCurrentPageSize] = useState(pageSize);
   const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (presetFilters) setActiveFilters(presetFilters);
+  }, [presetFilters]);
+  useEffect(() => {
+    onFiltersChange?.(activeFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report changes of the filters only
+  }, [activeFilters]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editItem, setEditItem] = useState<T | null>(null);
   const [deleteItem, setDeleteItem] = useState<T | null>(null);
-  const [formData, setFormData] = useState<Record<string, any>>({});
+  const [formData, setFormData] = useState<Row>({});
 
   // Excel states
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -221,10 +341,11 @@ export function CrudPage<T extends Record<string, any>>({
   const [sendSearch, setSendSearch] = useState("");
 
   const filtered = useMemo(() => {
-    let result = data;
+    let result = scopedData;
     for (const [key, value] of Object.entries(activeFilters)) {
       if (value && value !== "all") {
-        result = result.filter((item) => String(item[key]) === value);
+        const match = filters.find((f) => f.key === key)?.match;
+        result = result.filter((item) => (match ? match(item, value) : String(item[key]) === value));
       }
     }
     if (search) {
@@ -233,20 +354,28 @@ export function CrudPage<T extends Record<string, any>>({
         searchKeys.some((key) => String(item[key]).toLowerCase().includes(q))
       );
     }
+    if (dateKey && (dateFrom || dateTo)) {
+      result = result.filter((item) => {
+        const d = String(item[dateKey] ?? "").slice(0, 10);
+        return !!d && (!dateFrom || d >= dateFrom) && (!dateTo || d <= dateTo);
+      });
+    }
     // Auto-sort by orderKey when present
     if (orderKey) {
       result = [...result].sort((a, b) => Number(a[orderKey]) - Number(b[orderKey]));
     }
     return result;
-  }, [data, search, searchKeys, activeFilters, orderKey]);
+  }, [scopedData, search, searchKeys, activeFilters, filters, orderKey, dateKey, dateFrom, dateTo]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / currentPageSize));
-  const paginated = filtered.slice((page - 1) * currentPageSize, page * currentPageSize);
+  const pager = usePagination(filtered, pageSize);
+  const paginated = pager.pageRows;
+  const setPage = pager.setPage;
 
   const openAdd = () => {
     setEditItem(null);
-    const defaults: Record<string, any> = {};
-    formFields.forEach((f) => { defaults[f.key] = ""; });
+    const defaults: Row = {};
+    formFields.forEach((f) => { defaults[f.key] = f.type === "multi" ? [] : ""; });
+    if (branchLocked && branchKey) defaults[branchKey] = branch;
     // Auto-fill next order number
     if (orderKey) {
       const maxOrder = data.reduce((max, item) => Math.max(max, Number(item[orderKey]) || 0), 0);
@@ -255,6 +384,32 @@ export function CrudPage<T extends Record<string, any>>({
     setFormData(defaults);
     setDialogOpen(true);
   };
+
+  // Links from other pages: ?q=<text> searches, ?detail=<id> opens that row's details, ?baru=1 opens the add form.
+  const [params, setParams] = useSearchParams();
+  const linkHandled = useRef(false);
+  useEffect(() => {
+    if (linkHandled.current) return;
+    const q = params.get("q");
+    const detailId = params.get("detail");
+    const add = params.get("baru");
+    if (!q && !detailId && !add) return;
+    if (detailId) {
+      const hit = data.find((r) => String(r[idKey]) === detailId);
+      if (!hit) return; // wait for the data to arrive
+      if (detailFields?.length) {
+        setDetailItem(hit);
+        setDetailOpen(true);
+      } else setSearch(detailId);
+    }
+    if (q) setSearch(q);
+    if (add && !readOnly) openAdd();
+    linkHandled.current = true;
+    const next = new URLSearchParams(params);
+    ["q", "detail", "baru"].forEach((k) => next.delete(k));
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs until the linked row is available, then once
+  }, [data, params]);
 
   const openEdit = (item: T) => {
     setEditItem(item);
@@ -298,17 +453,24 @@ export function CrudPage<T extends Record<string, any>>({
     if (editItem) {
       const newOrder = orderKey ? Number(formData[orderKey]) : 0;
       setData((prev) => {
-        let updated = orderKey ? enforceUniqueOrder(prev, editItem[idKey], newOrder) : prev;
+        const updated = orderKey ? enforceUniqueOrder(prev, editItem[idKey], newOrder) : prev;
         return updated.map((item) =>
-          item[idKey] === editItem[idKey] ? { ...item, ...formData } as T : item
+          item[idKey] === editItem[idKey] ? normalize({ ...item, ...formData } as T) : item
         );
       });
+      if (auditModule) {
+        const d = diffRecords(editItem, normalize({ ...editItem, ...formData } as T));
+        if (d.changed.length) {
+          audit({ module: auditModule, action: "update", recordId: String(editItem[idKey]), summary: `${describe(editItem)}: ${d.changed.join(", ")} diubah`, before: d.before, after: d.after });
+        }
+      }
       toast({ title: "Data berhasil diperbarui / Data updated", duration: 2500 });
     } else {
-      const newItem = { ...formData, [idKey]: `NEW-${Date.now()}` } as T;
+      const newItem = normalize({ ...formData, ...(branchLocked && branchKey ? { [branchKey]: branch } : {}), [idKey]: `NEW-${Date.now()}` } as T);
+      if (auditModule) audit({ module: auditModule, action: "create", recordId: String(newItem[idKey]), summary: `${describe(newItem)} ditambahkan`, before: null, after: newItem });
       const newOrder = orderKey ? Number(formData[orderKey]) : 0;
       setData((prev) => {
-        let updated = orderKey ? enforceUniqueOrder(prev, null, newOrder) : prev;
+        const updated = orderKey ? enforceUniqueOrder(prev, null, newOrder) : prev;
         return [newItem, ...updated];
       });
       toast({ title: "Data berhasil ditambahkan / Data added", duration: 2500 });
@@ -319,6 +481,7 @@ export function CrudPage<T extends Record<string, any>>({
   const handleDelete = () => {
     if (deleteItem) {
       setData((prev) => prev.filter((item) => item[idKey] !== deleteItem[idKey]));
+      if (auditModule) audit({ module: auditModule, action: "delete", recordId: String(deleteItem[idKey]), summary: `${describe(deleteItem)} dihapus`, before: deleteItem, after: null });
       toast({ title: "Data berhasil dihapus / Data deleted", duration: 2500 });
     }
     setDeleteOpen(false);
@@ -339,11 +502,14 @@ export function CrudPage<T extends Record<string, any>>({
       const json = XLSX.utils.sheet_to_json<Record<string, string>>(sheet);
 
       const parsed: T[] = json.map((row, i) => {
-        const obj: Record<string, any> = { [idKey]: `IMP-${Date.now()}-${i}` };
+        const obj: Row = { [idKey]: `IMP-${Date.now()}-${i}` };
         for (const map of excelConfig.columnMap) {
           const foundKey = map.excelHeader.find((h) => row[h] !== undefined);
-          obj[map.dataKey] = foundKey ? String(row[foundKey]) : "";
+          const raw = foundKey ? String(row[foundKey]).trim() : "";
+          const isNumber = formFields.some((f) => f.key === map.dataKey && f.type === "number");
+          obj[map.dataKey] = isNumber && raw !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw;
         }
+        if (branchLocked && branchKey) obj[branchKey] = branch;
         return obj as T;
       });
 
@@ -356,6 +522,7 @@ export function CrudPage<T extends Record<string, any>>({
 
   const confirmImport = () => {
     setData((prev) => [...importData, ...prev]);
+    if (auditModule) audit({ module: auditModule, action: "import", recordId: importFileName, summary: `${importData.length} baris diimpor dari ${importFileName}`, before: null, after: { rows: importData.length } });
     toast({ title: `${importData.length} data berhasil diimpor`, duration: 2500 });
     setImportData([]);
     setPreviewOpen(false);
@@ -365,7 +532,7 @@ export function CrudPage<T extends Record<string, any>>({
   const downloadExcel = (items: T[]) => {
     if (!excelConfig) return;
     const exportData = items.map((item) => {
-      const row: Record<string, any> = {};
+      const row: Row = {};
       for (const col of excelConfig.exportColumns) {
         row[col.header] = String(item[col.key] ?? "");
       }
@@ -375,7 +542,7 @@ export function CrudPage<T extends Record<string, any>>({
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Data");
     const fileName = excelConfig.fileName || "data-export";
-    XLSX.writeFile(wb, `${fileName}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `${fileName}-${today()}.xlsx`);
     toast({ title: "File Excel berhasil diunduh", duration: 2500 });
   };
 
@@ -390,7 +557,7 @@ export function CrudPage<T extends Record<string, any>>({
 
   // Filtered data for send dialog
   const sendFiltered = useMemo(() => {
-    let result = data;
+    let result = scopedData;
     for (const [key, value] of Object.entries(sendFilters)) {
       if (value && value !== "all") {
         result = result.filter((item) => String(item[key]) === value);
@@ -403,7 +570,7 @@ export function CrudPage<T extends Record<string, any>>({
       );
     }
     return result;
-  }, [data, sendFilters, sendSearch, searchKeys]);
+  }, [scopedData, sendFilters, sendSearch, searchKeys]);
 
   const sendFinalItems = useMemo(() => {
     if (sendSelectedIds.size === 0) return sendFiltered;
@@ -464,6 +631,9 @@ export function CrudPage<T extends Record<string, any>>({
 
   const renderFormField = (field: CrudFormField) => {
     const value = formData[field.key] ?? "";
+    if (branchLocked && field.key === branchKey) {
+      return <Input value={branch} disabled aria-readonly title="Terkunci ke cabang aktif / Locked to active branch" />;
+    }
     switch (field.type) {
       case "image":
         return (
@@ -471,6 +641,7 @@ export function CrudPage<T extends Record<string, any>>({
             value={value}
             onChange={(url) => setFormData((p) => ({ ...p, [field.key]: url }))}
             label={field.label}
+            resolveImage={field.resolveImage}
           />
         );
       case "icon_select": {
@@ -510,12 +681,22 @@ export function CrudPage<T extends Record<string, any>>({
           </div>
         );
       }
+      case "multi":
+        return (
+          <ProgramPicker
+            label={field.label}
+            allLabel={field.allLabel}
+            value={Array.isArray(value) ? value.map(String) : []}
+            onChange={(next) => setFormData((p) => ({ ...p, [field.key]: next }))}
+            options={field.options ?? []}
+          />
+        );
       case "select":
         return (
           <Select value={String(value)} onValueChange={(v) => setFormData((p) => ({ ...p, [field.key]: v }))}>
             <SelectTrigger><SelectValue placeholder={field.placeholder || "Pilih..."} /></SelectTrigger>
             <SelectContent>
-              {field.options?.map((opt) => (
+              {(field.getOptions?.(formData) ?? field.options)?.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
               ))}
             </SelectContent>
@@ -533,6 +714,19 @@ export function CrudPage<T extends Record<string, any>>({
         return (
           <Input
             type="number"
+            inputMode="decimal"
+            value={value}
+            // Stored as a number (empty stays empty), so totals and sorting never see "10" vs 10.
+            onChange={(e) => setFormData((p) => ({ ...p, [field.key]: e.target.value === "" ? "" : Number(e.target.value) }))}
+            placeholder={field.placeholder}
+          />
+        );
+      case "password":
+      case "email":
+        return (
+          <Input
+            type={field.type}
+            autoComplete={field.type === "password" ? "new-password" : "off"}
             value={value}
             onChange={(e) => setFormData((p) => ({ ...p, [field.key]: e.target.value }))}
             placeholder={field.placeholder}
@@ -565,6 +759,8 @@ export function CrudPage<T extends Record<string, any>>({
         <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
 
+      {headerExtra && <div className="mb-4">{headerExtra}</div>}
+
       <div className="flex flex-col gap-3 mb-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="relative w-full sm:w-72">
@@ -596,6 +792,7 @@ export function CrudPage<T extends Record<string, any>>({
                 </Button>
               </>
             )}
+            {toolbarExtra}
             {!readOnly && (
               <Button size="sm" onClick={openAdd}>
                 <Plus className="h-4 w-4 mr-1" />
@@ -604,10 +801,10 @@ export function CrudPage<T extends Record<string, any>>({
             )}
           </div>
         </div>
-        {filters.length > 0 && (
+        {(visibleFilters.length > 0 || dateKey) && (
           <div className="flex flex-wrap items-center gap-2">
             <Filter className="h-4 w-4 text-muted-foreground" />
-            {filters.map((filter) => (
+            {visibleFilters.map((filter) => (
               <Select
                 key={filter.key}
                 value={activeFilters[filter.key] || "all"}
@@ -627,12 +824,20 @@ export function CrudPage<T extends Record<string, any>>({
                 </SelectContent>
               </Select>
             ))}
-            {Object.values(activeFilters).some((v) => v && v !== "all") && (
+            {dateKey && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground">{dateLabel}</span>
+                <Input type="date" className="h-8 w-[140px] text-xs" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label={`${dateLabel} dari`} />
+                <span className="text-xs text-muted-foreground">–</span>
+                <Input type="date" className="h-8 w-[140px] text-xs" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} aria-label={`${dateLabel} sampai`} />
+              </div>
+            )}
+            {(Object.values(activeFilters).some((v) => v && v !== "all") || dateFrom || dateTo) && (
               <Button
                 variant="ghost"
                 size="sm"
                 className="h-8 text-xs text-muted-foreground"
-                onClick={() => { setActiveFilters({}); setPage(1); }}
+                onClick={() => { setActiveFilters({}); setDateFrom(""); setDateTo(""); setPage(1); }}
               >
                 Reset Filter
               </Button>
@@ -655,14 +860,15 @@ export function CrudPage<T extends Record<string, any>>({
                   {col.label}
                 </TableHead>
               ))}
-              {!readOnly && <TableHead className="text-xs w-10"></TableHead>}
+              {(!readOnly || hasDetail) && <TableHead className="text-xs w-20"><span className="sr-only">Aksi</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {paginated.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={columns.length + 1} className="text-center text-sm text-muted-foreground py-8">
-                  Tidak ada data / No data found
+                  {data.length === 0 ? <LoadStateMessage compact /> : null}
+                  {(data.length > 0 || !health.loading.length && !health.failed.length) && "Tidak ada data / No data found"}
                 </TableCell>
               </TableRow>
             ) : (
@@ -670,23 +876,29 @@ export function CrudPage<T extends Record<string, any>>({
                 <TableRow key={String(item[idKey])}>
                   {columns.map((col) => (
                     <TableCell key={col.key} className={cn("text-sm", col.className)}>
-                      {col.render ? col.render(item[col.key], item) : String(item[col.key])}
+                      {col.render ? col.render(item[col.key], item) : item[col.key] === undefined || item[col.key] === null || item[col.key] === "" ? <span className="text-muted-foreground" aria-label="kosong">-</span> : String(item[col.key])}
                     </TableCell>
                   ))}
-                  {!readOnly && (
-                    <TableCell>
+                  {(!readOnly || hasDetail) && (
+                    <TableCell className="whitespace-nowrap text-right">
+                      {hasDetail && (
+                        <button
+                          type="button"
+                          onClick={() => { setDetailItem(item); setDetailOpen(true); }}
+                          className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary hover:bg-primary/10"
+                          aria-label={`Lihat detail ${describe(item)}`}
+                        >
+                          <Eye className="h-4 w-4" aria-hidden="true" /> <span className="hidden xl:inline">Detail</span>
+                        </button>
+                      )}
+                      {!readOnly && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <button className="p-1 rounded hover:bg-muted">
-                            <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
+                          <button type="button" className="p-1 rounded hover:bg-muted" aria-label="Aksi baris">
+                            <MoreHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          {detailFields && detailFields.length > 0 && (
-                            <DropdownMenuItem onClick={() => { setDetailItem(item); setDetailOpen(true); }}>
-                              <Eye className="h-4 w-4 mr-2" /> Detail
-                            </DropdownMenuItem>
-                          )}
                           <DropdownMenuItem onClick={() => openEdit(item)}>
                             <Pencil className="h-4 w-4 mr-2" /> Edit
                           </DropdownMenuItem>
@@ -695,6 +907,7 @@ export function CrudPage<T extends Record<string, any>>({
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
+                      )}
                     </TableCell>
                   )}
                 </TableRow>
@@ -702,45 +915,7 @@ export function CrudPage<T extends Record<string, any>>({
             )}
           </TableBody>
         </Table>
-        <div className="flex items-center justify-between px-4 py-3 border-t text-xs text-muted-foreground">
-          <div className="flex items-center gap-3">
-            <span>
-              {filtered.length > 0
-                ? `Menampilkan ${(page - 1) * currentPageSize + 1}-${Math.min(page * currentPageSize, filtered.length)} dari ${filtered.length}`
-                : "Tidak ada data"}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground/70">Baris:</span>
-              <Select value={String(currentPageSize)} onValueChange={(v) => { setCurrentPageSize(Number(v)); setPage(1); }}>
-                <SelectTrigger className="h-7 w-[70px] text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {[5, 10, 15, 20, 25, 50].map((size) => (
-                    <SelectItem key={size} value={String(size)}>{size}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <button className="p-1 rounded hover:bg-muted disabled:opacity-30" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => i + 1).map((p) => (
-              <button
-                key={p}
-                onClick={() => setPage(p)}
-                className={cn("px-2 py-1 rounded", p === page ? "bg-primary text-primary-foreground font-medium" : "hover:bg-muted")}
-              >
-                {p}
-              </button>
-            ))}
-            <button className="p-1 rounded hover:bg-muted disabled:opacity-30" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        <Paginator state={pager} />
       </div>
 
       {/* Add/Edit Dialog */}
@@ -754,6 +929,7 @@ export function CrudPage<T extends Record<string, any>>({
               <div key={field.key} className="space-y-2">
                 <Label>{field.label}</Label>
                 {renderFormField(field)}
+                {field.hint && <p className="text-xs text-muted-foreground">{field.hint}</p>}
               </div>
             ))}
           </div>
@@ -903,7 +1079,7 @@ export function CrudPage<T extends Record<string, any>>({
                     className="w-full rounded border bg-background pl-7 pr-3 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
-                {filters.map((filter) => (
+                {visibleFilters.map((filter) => (
                   <Select
                     key={filter.key}
                     value={sendFilters[filter.key] || "all"}
@@ -1015,8 +1191,8 @@ export function CrudPage<T extends Record<string, any>>({
         <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
           <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="text-base">Detail Data</DialogTitle>
-              <DialogDescription className="text-xs">Informasi lengkap item yang dipilih.</DialogDescription>
+              <DialogTitle className="text-base">{detailTitle ? detailTitle(detailItem) : "Detail Data"}</DialogTitle>
+              <DialogDescription className="text-xs">Informasi lengkap dan data terkait.</DialogDescription>
             </DialogHeader>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
               {detailFields.map((field) => {
@@ -1029,7 +1205,7 @@ export function CrudPage<T extends Record<string, any>>({
                       <div>{field.render(value, detailItem)}</div>
                     ) : field.type === "image" ? (
                       value ? (
-                        <img src={String(value)} alt={field.label} className="w-full max-h-56 object-cover rounded-lg border" />
+                        <img src={field.resolveImage ? field.resolveImage(String(value)) : String(value)} alt={field.label} className="w-full max-h-56 object-cover rounded-lg border" />
                       ) : (
                         <span className="text-sm text-muted-foreground">-</span>
                       )
@@ -1044,10 +1220,13 @@ export function CrudPage<T extends Record<string, any>>({
                 );
               })}
             </div>
+            {detailExtra && <div className="mt-2 border-t pt-4">{detailExtra(detailItem)}</div>}
             <DialogFooter className="mt-4">
-              <Button variant="outline" size="sm" onClick={() => { setDetailOpen(false); openEdit(detailItem); }}>
-                <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
-              </Button>
+              {!readOnly && (
+                <Button variant="outline" size="sm" onClick={() => { setDetailOpen(false); openEdit(detailItem); }}>
+                  <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
+                </Button>
+              )}
               <Button variant="secondary" size="sm" onClick={() => setDetailOpen(false)}>Tutup</Button>
             </DialogFooter>
           </DialogContent>

@@ -6,90 +6,22 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { DataList, DataTable } from "@/components/kit";
+import { applySavingsTx } from "@/lib/finance";
+import { useAudit } from "@/lib/audit";
+import { useBranch } from "@/contexts/BranchContext";
+import { useStore } from "@/lib/store";
+import { savingsStore, type SavingsStudent as Student, type SavingsTransaction as Transaction } from "@/data/schoolData";
+import { api, ApiError } from "@/lib/api";
 
-interface Student {
-  id: string;
-  name: string;
-  nis: string;
-  class: string;
-  balance: number;
-  transactions: Transaction[];
-}
-
-interface Transaction {
-  id: string;
-  date: string;
-  description: string;
-  type: "deposit" | "withdraw";
-  amount: number;
-  operator?: string;
-}
-
-const computeBalance = (txs: Transaction[]) => {
-  return txs.reduce((sum, t) => t.type === "deposit" ? sum + t.amount : sum - t.amount, 0);
-};
-
-const txData = (txs: { id: string; date: string; description: string; type: "deposit" | "withdraw"; amount: number; operator?: string }[]) => txs;
-
-const mockStudents: Student[] = [
-  {
-    id: "S001", name: "Ahmad Fauzi", nis: "2024.001", class: "10 IPA-A",
-    balance: 0,
-    transactions: txData([
-      { id: "T1", date: "2026-03-10", description: "Setoran dari wali", type: "deposit", amount: 200000, operator: "Admin Pusat" },
-      { id: "T2", date: "2026-03-05", description: "Penarikan jajan mingguan", type: "withdraw", amount: 50000, operator: "Ust. Hasan" },
-      { id: "T3", date: "2026-03-01", description: "Setoran dari wali", type: "deposit", amount: 300000, operator: "Admin Pusat" },
-      { id: "T4", date: "2026-02-20", description: "Setoran dari wali", type: "deposit", amount: 100000, operator: "Admin Pusat" },
-      { id: "T5", date: "2026-02-10", description: "Penarikan jajan mingguan", type: "withdraw", amount: 50000, operator: "Ust. Hasan" },
-    ]),
-  },
-  {
-    id: "S002", name: "Siti Aisyah", nis: "2024.002", class: "10 IPA-A",
-    balance: 0,
-    transactions: txData([
-      { id: "T6", date: "2026-03-08", description: "Setoran dari wali", type: "deposit", amount: 500000, operator: "Admin Pusat" },
-      { id: "T7", date: "2026-03-02", description: "Setoran dari wali", type: "deposit", amount: 250000, operator: "Admin Pusat" },
-    ]),
-  },
-  {
-    id: "S003", name: "Muhammad Rizki", nis: "2024.003", class: "10 IPA-B",
-    balance: 0,
-    transactions: txData([
-      { id: "T8", date: "2026-03-07", description: "Setoran dari wali", type: "deposit", amount: 150000, operator: "Admin Pusat" },
-      { id: "T9", date: "2026-03-04", description: "Penarikan jajan mingguan", type: "withdraw", amount: 30000, operator: "Ust. Ahmad" },
-      { id: "T10", date: "2026-03-01", description: "Setoran dari wali", type: "deposit", amount: 200000, operator: "Admin Pusat" },
-    ]),
-  },
-  {
-    id: "S004", name: "Fatimah Zahra", nis: "2024.004", class: "10 IPS-A",
-    balance: 0,
-    transactions: txData([
-      { id: "T11", date: "2026-03-06", description: "Setoran dari wali", type: "deposit", amount: 1000000, operator: "Admin Pusat" },
-      { id: "T12", date: "2026-03-03", description: "Penarikan jajan mingguan", type: "withdraw", amount: 200000, operator: "Ust. Hasan" },
-      { id: "T13", date: "2026-02-28", description: "Setoran dari wali", type: "deposit", amount: 400000, operator: "Admin Pusat" },
-    ]),
-  },
-  {
-    id: "S005", name: "Khadijah Nur", nis: "2024.005", class: "10 IPS-A",
-    balance: 0,
-    transactions: txData([
-      { id: "T14", date: "2026-03-04", description: "Setoran dari wali", type: "deposit", amount: 180000, operator: "Admin Pusat" },
-    ]),
-  },
-  {
-    id: "S006", name: "Yusuf Rahman", nis: "2024.006", class: "11 IPA-A",
-    balance: 0,
-    transactions: txData([
-      { id: "T15", date: "2026-03-08", description: "Setoran dari wali", type: "deposit", amount: 400000, operator: "Admin Pusat" },
-      { id: "T16", date: "2026-03-05", description: "Penarikan jajan mingguan", type: "withdraw", amount: 80000, operator: "Ust. Ahmad" },
-      { id: "T17", date: "2026-03-02", description: "Setoran dari wali", type: "deposit", amount: 300000, operator: "Admin Pusat" },
-    ]),
-  },
-].map(s => ({ ...s, balance: computeBalance(s.transactions) }));
 
 const formatRp = (n: number) => `Rp ${n.toLocaleString("id-ID")}`;
 
 const Savings = () => {
+  const { scope } = useBranch();
+  const audit = useAudit();
+  const allStudents = useStore(savingsStore);
+  const students = scope(allStudents, (s) => s.branch);
   const [search, setSearch] = useState("");
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [showWithdraw, setShowWithdraw] = useState(false);
@@ -98,7 +30,7 @@ const Savings = () => {
   const [showDropdown, setShowDropdown] = useState(false);
 
   const filteredStudents = search.length >= 2
-    ? mockStudents.filter(s =>
+    ? students.filter(s =>
         s.name.toLowerCase().includes(search.toLowerCase()) ||
         s.nis.includes(search)
       )
@@ -110,14 +42,37 @@ const Savings = () => {
     setShowDropdown(false);
   };
 
-  const handleWithdraw = () => {
+  const [withdrawing, setWithdrawing] = useState(false);
+  /** The server takes the money out of the stored balance (never a copy on screen), so no deposit can be lost. */
+  const handleWithdraw = async () => {
+    if (!selectedStudent) return;
     const amt = Number(withdrawAmount);
-    if (!amt || amt <= 0) { toast.error("Masukkan jumlah penarikan yang valid"); return; }
-    if (selectedStudent && amt > selectedStudent.balance) { toast.error("Saldo tidak mencukupi"); return; }
-    toast.success(`Penarikan ${formatRp(amt)} berhasil diproses`);
-    setShowWithdraw(false);
-    setWithdrawAmount("");
-    setWithdrawDesc("Penarikan jajan mingguan");
+    try {
+      applySavingsTx(selectedStudent.balance, { type: "withdraw", amount: amt });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Transaksi tidak valid");
+      return;
+    }
+    setWithdrawing(true);
+    try {
+      const r = await api<{ before: number; account: Student; transaction: Transaction }>("/savings/withdraw", {
+        body: { nis: selectedStudent.nis, amount: amt, description: withdrawDesc },
+      });
+      setSelectedStudent({ ...selectedStudent, ...r.account });
+      audit({
+        module: "Tabungan", action: "create", recordId: r.transaction.id, summary: `Penarikan tabungan ${selectedStudent.name} ${formatRp(amt)}`,
+        before: { balance: r.before }, after: { balance: r.account.balance, amount: amt, description: withdrawDesc }, branch: selectedStudent.branch ?? "",
+      });
+      toast.success(`Penarikan ${formatRp(amt)} berhasil diproses`, { description: `Saldo baru ${formatRp(r.account.balance)}` });
+      setShowWithdraw(false);
+      setWithdrawAmount("");
+      setWithdrawDesc("Penarikan jajan mingguan");
+    } catch (e) {
+      toast.error("Penarikan gagal", { description: e instanceof ApiError ? e.message : "Coba lagi." });
+    } finally {
+      savingsStore.reset();
+      setWithdrawing(false);
+    }
   };
 
   return (
@@ -126,6 +81,39 @@ const Savings = () => {
         <h1 className="text-2xl font-bold text-foreground">Tabungan / Savings</h1>
         <p className="text-sm text-muted-foreground">Kelola tabungan santri — cari santri untuk melihat detail transaksi</p>
       </div>
+
+      {!selectedStudent && (
+        <div className="bg-card border rounded-xl shadow-card overflow-hidden">
+          <div className="px-5 py-3.5 border-b">
+            <h3 className="text-sm font-semibold text-foreground">Daftar tabungan santri</h3>
+            <p className="text-xs text-muted-foreground">Klik baris untuk melihat riwayat & melakukan penarikan</p>
+          </div>
+          <DataTable
+            rows={students}
+            rowKey={(s) => s.id}
+            unit="santri"
+            onRowClick={handleSelectStudent}
+            filter={{
+              urlSearch: true,
+              search: (s) => `${s.name} ${s.nis}`,
+              searchPlaceholder: "Cari santri / NIS...",
+              filters: [
+                { key: "class", label: "Kelas", get: (s) => s.class },
+                { key: "balance", label: "Saldo", get: (s) => (s.balance <= 0 ? "Kosong" : s.balance < 100000 ? "< Rp 100.000" : s.balance < 500000 ? "Rp 100.000–500.000" : "≥ Rp 500.000") },
+                { key: "branch", label: "Cabang", get: (s) => s.branch ?? "" },
+              ],
+            }}
+            columns={[
+              { header: "NIS", cell: (s) => <span className="font-mono text-xs">{s.nis}</span> },
+              { header: "Santri", cell: (s) => <span className="font-medium">{s.name}</span> },
+              { header: "Kelas", cell: (s) => <span className="text-xs">{s.class}</span> },
+              { header: "Transaksi", cell: (s) => s.transactions.length, className: "text-right" },
+              { header: "Transaksi terakhir", cell: (s) => <span className="text-xs text-muted-foreground">{s.transactions[0]?.date ?? "-"}</span> },
+              { header: "Saldo", cell: (s) => <span className="font-semibold">{formatRp(s.balance)}</span>, className: "text-right whitespace-nowrap" },
+            ]}
+          />
+        </div>
+      )}
 
       {/* Search Bar */}
       {!selectedStudent && (
@@ -248,17 +236,21 @@ const Savings = () => {
               <h3 className="text-sm font-semibold text-foreground">Riwayat Transaksi</h3>
               <p className="text-xs text-muted-foreground">{selectedStudent.transactions.length} transaksi tercatat</p>
             </div>
-            <div className="divide-y">
-              {selectedStudent.transactions.map((t) => {
-                // Calculate running balance
-                const idx = selectedStudent.transactions.indexOf(t);
-                const laterTxs = selectedStudent.transactions.slice(0, idx + 1);
-                const runningBal = computeBalance(selectedStudent.transactions) -
-                  selectedStudent.transactions.slice(0, idx).reduce((s, tx) => tx.type === "deposit" ? s + tx.amount : s - tx.amount, 0) +
-                  selectedStudent.transactions.slice(0, idx).reduce((s, tx) => tx.type === "deposit" ? s + tx.amount : s - tx.amount, 0);
-
-                return (
-                  <div key={t.id} className="flex items-center px-5 py-3.5 gap-4">
+            <DataList
+              rows={selectedStudent.transactions}
+              rowKey={(t) => t.id}
+              unit="transaksi"
+              filter={{
+                search: (t) => `${t.description} ${t.operator ?? ""}`,
+                searchPlaceholder: "Cari keterangan / operator...",
+                filters: [
+                  { key: "type", label: "Jenis", get: (t) => (t.type === "deposit" ? "Setoran" : "Penarikan") },
+                  { key: "operator", label: "Operator", get: (t) => t.operator },
+                ],
+                dateRange: { get: (t) => t.date },
+              }}
+              render={(t) => (
+                  <div className="flex items-center px-5 py-3.5 gap-4">
                     <div className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${
                       t.type === "deposit" ? "bg-green-100" : "bg-red-100"
                     }`}>
@@ -279,9 +271,8 @@ const Savings = () => {
                       <Badge variant="outline" className="text-[10px]">{t.type === "deposit" ? "Setoran" : "Penarikan"}</Badge>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+              )}
+            />
           </div>
         </motion.div>
       )}
@@ -333,7 +324,7 @@ const Savings = () => {
             <Button
               className="w-full"
               variant="destructive"
-              disabled={!withdrawAmount || Number(withdrawAmount) <= 0 || (selectedStudent ? Number(withdrawAmount) > selectedStudent.balance : true)}
+              disabled={withdrawing || !withdrawAmount || Number(withdrawAmount) <= 0 || (selectedStudent ? Number(withdrawAmount) > selectedStudent.balance : true)}
               onClick={handleWithdraw}
             >
               Proses Penarikan

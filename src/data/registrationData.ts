@@ -1,6 +1,5 @@
 import {
   ClipboardList, FileText, Users, CreditCard, Trophy, GraduationCap,
-  type LucideIcon,
 } from "lucide-react";
 
 // ─── Shared Types ───
@@ -15,21 +14,37 @@ export type FeeMode = "free" | "global" | "per-program";
 export interface RegistrationFeeConfig {
   mode: FeeMode;
   globalAmount: string;
-  programFees: Record<string, string>; // program name -> amount
+  /** Keyed by program id (older rows used the program title; both are read). */
+  programFees: Record<string, string>;
 }
 
+/** Wave status set by the committee: "Otomatis" follows the dates, "Tertutup" closes the wave early. */
+export type WaveSetting = "Otomatis" | "Tertutup";
+
 export interface JadwalItem {
-  id: string; program: string; wave: string; periodStart: string; periodEnd: string; testDate: string; resultDate: string; status: string;
+  id: string;
+  /** Program (Admin › Program) this wave admits for. Older rows only carry the title in `program`. */
+  programId?: string;
+  /** Program title, kept for display and for registrations that store the name. */
+  program: string;
+  wave: string; periodStart: string; periodEnd: string; testDate: string; resultDate: string;
+  /** "Otomatis" | "Tertutup"; legacy values "Dibuka"/"Segera" are read as "Otomatis". */
+  status: string;
 }
 export interface PersyaratanItem {
   id: string; title: string; order: number; status: string;
 }
 export interface BiayaItem {
   id: string; item: string; amount: string; note: string; order: number; status: string;
+  /** Program ids this cost applies to; empty or missing = every program. */
+  programs?: string[];
 }
 export interface FAQItem {
   id: string; question: string; answer: string; order: number; status: string;
 }
+
+import { createStore } from "@/lib/store";
+import { registrationFeeFor } from "@/lib/payments/amounts";
 
 // ─── Step Icons & Colors ───
 export const stepIcons = [ClipboardList, FileText, Users, Trophy, CreditCard, GraduationCap];
@@ -54,14 +69,15 @@ export const registrationSteps: AlurItem[] = [
   { id: "A6", step: 6, title: "Orientasi & Masuk Pesantren", desc: "Ikuti kegiatan orientasi dan mulai kehidupan sebagai santri di pesantren.", details: ["Orientasi santri baru (3 hari)", "Penempatan kamar asrama", "Penerimaan jadwal pelajaran", "Perkenalan lingkungan pesantren"], status: "Aktif", iconKey: "GraduationCap", color: "bg-primary/10 text-primary" },
 ];
 
+/** Seed waves for the 2027/2028 intake (one program open, one closing soon, one opening next). */
 export const scheduleData: JadwalItem[] = [
-  { id: "J1", program: "Tahfidz Al-Qur'an", wave: "Gelombang 1", periodStart: "2026-01-01", periodEnd: "2026-02-28", testDate: "2026-03-08", resultDate: "2026-03-15", status: "Dibuka" },
-  { id: "J2", program: "Tahfidz Al-Qur'an", wave: "Gelombang 2", periodStart: "2026-03-01", periodEnd: "2026-04-30", testDate: "2026-05-10", resultDate: "2026-05-17", status: "Segera" },
-  { id: "J3", program: "Tahfidz Al-Qur'an", wave: "Gelombang 3", periodStart: "2026-05-01", periodEnd: "2026-06-30", testDate: "2026-07-12", resultDate: "2026-07-19", status: "Tertutup" },
-  { id: "J4", program: "Kurikulum Nasional + Diniyah", wave: "Gelombang 1", periodStart: "2026-01-01", periodEnd: "2026-02-28", testDate: "2026-03-10", resultDate: "2026-03-17", status: "Dibuka" },
-  { id: "J5", program: "Kurikulum Nasional + Diniyah", wave: "Gelombang 2", periodStart: "2026-03-01", periodEnd: "2026-04-30", testDate: "2026-05-12", resultDate: "2026-05-19", status: "Segera" },
-  { id: "J6", program: "Bahasa Arab & Inggris", wave: "Gelombang 1", periodStart: "2026-02-01", periodEnd: "2026-03-31", testDate: "2026-04-12", resultDate: "2026-04-19", status: "Dibuka" },
-  { id: "J7", program: "Bahasa Arab & Inggris", wave: "Gelombang 2", periodStart: "2026-04-01", periodEnd: "2026-05-31", testDate: "2026-06-14", resultDate: "2026-06-21", status: "Segera" },
+  { id: "J1", programId: "P001", program: "Tahfidz Al-Qur'an", wave: "Gelombang 1", periodStart: "2026-11-01", periodEnd: "2027-01-15", testDate: "2027-01-24", resultDate: "2027-01-31", status: "Otomatis" },
+  { id: "J2", programId: "P001", program: "Tahfidz Al-Qur'an", wave: "Gelombang 2", periodStart: "2027-02-01", periodEnd: "2027-03-31", testDate: "2027-04-11", resultDate: "2027-04-18", status: "Otomatis" },
+  { id: "J3", programId: "P001", program: "Tahfidz Al-Qur'an", wave: "Gelombang 3", periodStart: "2027-04-15", periodEnd: "2027-05-31", testDate: "2027-06-06", resultDate: "2027-06-13", status: "Otomatis" },
+  { id: "J4", programId: "P002", program: "Kurikulum Nasional + Diniyah", wave: "Gelombang 1", periodStart: "2026-11-15", periodEnd: "2027-02-28", testDate: "2027-03-07", resultDate: "2027-03-14", status: "Otomatis" },
+  { id: "J5", programId: "P002", program: "Kurikulum Nasional + Diniyah", wave: "Gelombang 2", periodStart: "2027-03-15", periodEnd: "2027-05-15", testDate: "2027-05-23", resultDate: "2027-05-30", status: "Otomatis" },
+  { id: "J6", programId: "P003", program: "Bahasa Arab & Inggris", wave: "Gelombang 1", periodStart: "2027-01-05", periodEnd: "2027-03-15", testDate: "2027-03-21", resultDate: "2027-03-28", status: "Otomatis" },
+  { id: "J7", programId: "P003", program: "Bahasa Arab & Inggris", wave: "Gelombang 2", periodStart: "2027-04-01", periodEnd: "2027-05-31", testDate: "2027-06-06", resultDate: "2027-06-13", status: "Otomatis" },
 ];
 
 export const requirementsData: PersyaratanItem[] = [
@@ -97,27 +113,10 @@ export const defaultFeeConfig: RegistrationFeeConfig = {
   mode: "global",
   globalAmount: "Rp 350.000",
   programFees: {
-    "Tahfidz Al-Qur'an": "Rp 400.000",
-    "Kurikulum Nasional + Diniyah": "Rp 350.000",
-    "Bahasa Arab & Inggris": "Rp 300.000",
+    P001: "Rp 400.000",
+    P002: "Rp 350.000",
+    P003: "Rp 300.000",
   },
-};
-
-// ─── LocalStorage helpers ───
-const FEE_CONFIG_KEY = "psb_fee_config";
-
-export const loadFeeConfig = (): RegistrationFeeConfig => {
-  try {
-    const stored = localStorage.getItem(FEE_CONFIG_KEY);
-    if (stored) return JSON.parse(stored);
-  } catch {}
-  return { ...defaultFeeConfig };
-};
-
-export const saveFeeConfig = (config: RegistrationFeeConfig) => {
-  try {
-    localStorage.setItem(FEE_CONFIG_KEY, JSON.stringify(config));
-  } catch {}
 };
 
 // ─── Helper: format ISO date to display ───
@@ -135,3 +134,24 @@ export const formatPeriodDisplay = (start: string, end: string): string => {
   if (!start || !end) return "-";
   return `${formatDateDisplay(start)} – ${formatDateDisplay(end)}`;
 };
+
+/** Registration steps (Alur Pendaftaran); edited from Admin › Info Pendaftaran and read by /registration. */
+export const registrationStepsStore = createStore<AlurItem[]>("registration-steps", registrationSteps);
+
+/** FAQ shown on /registration; edited from Admin › Info Pendaftaran. */
+export const faqStore = createStore<FAQItem[]>("registration-faq", faqData);
+
+/** PSB waves, requirements and costs (Admin › Info Pendaftaran), shown on /registration and the homepage. */
+export const registrationScheduleStore = createStore<JadwalItem[]>("registration-schedule", scheduleData);
+export const requirementStore = createStore<PersyaratanItem[]>("registration-requirements", requirementsData);
+export const costStore = createStore<BiayaItem[]>("registration-costs", costData);
+export const feeConfigStore = createStore<RegistrationFeeConfig>("psb_fee_config", defaultFeeConfig);
+
+/** Registration fee for a program under the current fee mode; null when registration is free. */
+/** Registration fee for a program (shared with the API server, which recomputes it on payment). */
+export { registrationFeeFor };
+
+/** True when a cost row applies to the program (rows without a program list apply to all). */
+export function costAppliesTo(cost: BiayaItem, programId?: string) {
+  return !cost.programs?.length || !programId || cost.programs.includes(programId);
+}

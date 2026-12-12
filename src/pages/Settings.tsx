@@ -1,4 +1,13 @@
-import { useState, useRef, useCallback } from "react";
+import { useListFilter, usePagination } from "@/hooks/use-list-controls";
+import { FilterBar, Paginator } from "@/components/data/ListControls";
+import { useState, useRef, useCallback, useMemo } from "react";
+import { Link } from "react-router-dom";
+import { paymentStore } from "@/data/schoolData";
+import { DEFAULT_SERVICE_FEE, ledgerByMonth, parseRupiah } from "@/lib/finance";
+import { usePaymentConfig } from "@/lib/payments/client";
+import { newId as makeId, useStore } from "@/lib/store";
+import { siteProfileStore, socialStore, systemSettingsStore } from "@/data/settingsData";
+import { contactInfoStore } from "@/data/schoolData";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,14 +15,16 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { uploadDataUrl } from "@/lib/uploads";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Pencil, Trash2, Phone, Mail, MapPin, Clock, Instagram, Youtube, Facebook, Twitter, Globe, Music2, ShieldCheck, Upload, ImageIcon, Info, Lock, AlertTriangle, Power, GraduationCap, FileText, Palette, Check, TrendingUp, ArrowUpRight, ArrowDownRight, Wallet, Filter, Download, Search as SearchIcon, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Pencil, Trash2, Phone, Mail, MapPin, Clock, Instagram, Youtube, Facebook, Twitter, Globe, Music2, ShieldCheck, Upload, ImageIcon, Info, AlertTriangle, Power, Palette, Check, TrendingUp, ArrowDownRight, Wallet } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useMaintenance } from "@/contexts/MaintenanceContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { useThemeColor, themePresets } from "@/contexts/ThemeColorContext";
 import { useLogo } from "@/contexts/LogoContext";
 import ReactCrop, { type Crop, type PixelCrop, centerCrop, makeAspectCrop } from "react-image-crop";
@@ -76,18 +87,9 @@ const getContactIcon = (type: string) => {
 };
 
 // ─── Initial data ───
-const initialContacts: ContactInfo[] = [
-  { id: "C001", type: "Telepon", label: "Telepon Kantor", value: "(021) 8888-1234", isActive: true },
-  { id: "C002", type: "Email", label: "Email Resmi", value: "info@alhikmah.sch.id", isActive: true },
-  { id: "C003", type: "Jam Operasional", label: "Jam Kerja", value: "Senin–Sabtu: 07.00–16.00 WIB", isActive: true },
-];
 
-const initialSocials: SocialMedia[] = [
-  { id: "S001", platform: "Instagram", username: "@pesantren.alhikmah", url: "https://instagram.com/pesantren.alhikmah", isActive: true },
-  { id: "S002", platform: "YouTube", username: "Pesantren Al-Hikmah Official", url: "https://youtube.com/@alhikmah", isActive: true },
-  { id: "S003", platform: "Facebook", username: "Pesantren Al-Hikmah", url: "https://facebook.com/pesantren.alhikmah", isActive: false },
-  { id: "S004", platform: "WhatsApp", username: "+62 812-3456-7890", url: "https://wa.me/6281234567890", isActive: true },
-];
+
+
 
 // ─── Logo format options ───
 const imageFormats = [
@@ -96,108 +98,86 @@ const imageFormats = [
   { value: "image/webp", label: "WebP" },
 ];
 
-// ─── Finance mock data ───
-const monthlyFinanceData = [
-  { month: "Jan 2026", income: 18500000, withdrawn: 15000000, fee: 1250000, transactions: 2850 },
-  { month: "Feb 2026", income: 19200000, withdrawn: 16500000, fee: 1320000, transactions: 2940 },
-  { month: "Mar 2026", income: 20100000, withdrawn: 17200000, fee: 1520000, transactions: 3040 },
-  { month: "Apr 2026", income: 8400000, withdrawn: 5000000, fee: 680000, transactions: 1360 },
-];
-
-const financeTransactions = [
-  { id: "TXN001", date: "2026-04-10", type: "income" as const, description: "Pembayaran SPP - Ahmad Fauzi", amount: 600500, method: "VA BCA" },
-  { id: "TXN002", date: "2026-04-10", type: "income" as const, description: "Pembayaran SPP - Siti Aisyah", amount: 550700, method: "GoPay" },
-  { id: "TXN003", date: "2026-04-09", type: "withdrawn" as const, description: "Pencairan ke rekening utama", amount: 5000000, method: "Transfer Bank" },
-  { id: "TXN004", date: "2026-04-09", type: "income" as const, description: "Pembayaran SPP - Khadijah Nur", amount: 600500, method: "VA BNI" },
-  { id: "TXN005", date: "2026-04-08", type: "income" as const, description: "Pembayaran SPP - Aisyah Putri", amount: 600800, method: "DANA" },
-  { id: "TXN006", date: "2026-04-08", type: "withdrawn" as const, description: "Pencairan ke rekening cabang 1", amount: 3000000, method: "Transfer Bank" },
-  { id: "TXN007", date: "2026-04-07", type: "income" as const, description: "Pembayaran SPP - Fatimah Zahra", amount: 500600, method: "VA Mandiri" },
-  { id: "TXN008", date: "2026-04-07", type: "income" as const, description: "Pembayaran SPP - Ibrahim Malik", amount: 150500, method: "VA BCA" },
-  { id: "TXN009", date: "2026-04-06", type: "income" as const, description: "Pembayaran SPP - Zainab Amira", amount: 600700, method: "GoPay" },
-  { id: "TXN010", date: "2026-04-05", type: "withdrawn" as const, description: "Pencairan ke rekening utama", amount: 8000000, method: "Transfer Bank" },
-];
-
+// ─── Finance (from the Payments ledger) ───
 const formatCurrency = (val: number) => `Rp ${val.toLocaleString("id-ID")}`;
+const LEDGER_TONE: Record<string, "default" | "secondary" | "destructive"> = { Sukses: "default", Pending: "secondary", Gagal: "destructive" };
 
-function FinanceDashboard({ settings, update, handleSave }: { settings: any; update: (k: string, v: string) => void; handleSave: () => void }) {
-  const [txFilter, setTxFilter] = useState<"all" | "income" | "withdrawn">("all");
-  const [txSearch, setTxSearch] = useState("");
+/**
+ * Money received through the app, read from the Payments ledger (`payments`), which the payment server writes.
+ * Payouts from the gateway to the pondok's bank are made in the gateway's own dashboard and are not recorded here.
+ */
+function FinanceDashboard() {
+  const ledger = useStore(paymentStore);
+  const { config } = usePaymentConfig();
   const [selectedMonth, setSelectedMonth] = useState("all");
-  const [txPage, setTxPage] = useState(1);
-  const txPageSize = 5;
 
-  const currentMonth = monthlyFinanceData[monthlyFinanceData.length - 1];
-  const totalBalance = monthlyFinanceData.reduce((s, m) => s + m.income - m.withdrawn, 0);
-  const totalIncome = monthlyFinanceData.reduce((s, m) => s + m.income, 0);
-  const totalWithdrawn = monthlyFinanceData.reduce((s, m) => s + m.withdrawn, 0);
+  const months = useMemo(() => ledgerByMonth(ledger), [ledger]);
+  const latest = months[0];
+  const totalReceived = months.reduce((s, m) => s + m.received, 0);
+  const totalFee = months.reduce((s, m) => s + m.fee, 0);
+  const totalCount = months.reduce((s, m) => s + m.count, 0);
+  const pending = ledger.filter((p) => p.status === "Pending").length;
+  const rows = useMemo(
+    () =>
+      ledger.map((p) => {
+        const fee = parseRupiah(p.fee);
+        const amount = p.amount ? parseRupiah(p.amount) : parseRupiah(p.base) + fee;
+        return { id: p.orderId || p.id, date: p.date, status: p.status, student: p.student, method: p.method, amount, fee };
+      }),
+    [ledger],
+  );
 
-  const filtered = financeTransactions.filter(tx => {
-    if (txFilter !== "all" && tx.type !== txFilter) return false;
-    if (txSearch && !tx.description.toLowerCase().includes(txSearch.toLowerCase()) && !tx.id.toLowerCase().includes(txSearch.toLowerCase())) return false;
-    return true;
+  const txFilterState = useListFilter(rows, {
+    search: (tx) => `${tx.id} ${tx.student}`,
+    searchPlaceholder: "Cari ID / santri...",
+    filters: [
+      { key: "status", label: "Status", get: (tx) => tx.status },
+      { key: "method", label: "Metode", get: (tx) => tx.method },
+    ],
+    dateRange: { get: (tx) => tx.date },
   });
+  const filtered = txFilterState.filtered;
+  const txPager = usePagination(filtered);
+  const shownMonths = selectedMonth === "all" ? months : months.filter((m) => m.month === selectedMonth);
 
-  const txTotalPages = Math.max(1, Math.ceil(filtered.length / txPageSize));
-  const paginatedTx = filtered.slice((txPage - 1) * txPageSize, txPage * txPageSize);
+  const cards = [
+    { title: "Total Diterima / Received", value: formatCurrency(totalReceived), note: `${totalCount} pembayaran sukses`, icon: Wallet },
+    { title: latest ? `Diterima ${latest.label}` : "Diterima bulan terakhir", value: formatCurrency(latest?.received ?? 0), note: latest ? `${latest.count} pembayaran` : "Belum ada pembayaran", icon: ArrowDownRight },
+    { title: "Biaya Layanan / Service Fee", value: formatCurrency(totalFee), note: "Dibayar wali di atas tagihan", icon: TrendingUp },
+    { title: "Menunggu / Pending", value: String(pending), note: "Belum dibayar atau menunggu verifikasi", icon: Clock },
+  ];
 
   return (
     <>
-      {/* Balance & Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-card border rounded-xl p-5 shadow-card">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-muted-foreground font-medium">Saldo Saat Ini / Balance</p>
-            <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Wallet className="h-4 w-4 text-primary" />
+        {cards.map((c) => (
+          <div key={c.title} className="bg-card border rounded-xl p-5 shadow-card">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-muted-foreground font-medium">{c.title}</p>
+              <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                <c.icon className="h-4 w-4 text-primary" aria-hidden="true" />
+              </div>
             </div>
+            <p className="text-xl font-bold text-foreground">{c.value}</p>
+            <p className="text-[10px] text-muted-foreground mt-1">{c.note}</p>
           </div>
-          <p className="text-xl font-bold text-foreground">{formatCurrency(totalBalance)}</p>
-          <p className="text-[10px] text-muted-foreground mt-1">Akumulasi semua periode</p>
-        </div>
-        <div className="bg-card border rounded-xl p-5 shadow-card">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-muted-foreground font-medium">Pemasukan Bulan Ini</p>
-            <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center">
-              <ArrowDownRight className="h-4 w-4 text-primary" />
-            </div>
-          </div>
-          <p className="text-xl font-bold text-foreground">{formatCurrency(currentMonth.income)}</p>
-          <p className="text-[10px] text-primary font-medium mt-1">↑ {currentMonth.transactions.toLocaleString()} transaksi</p>
-        </div>
-        <div className="bg-card border rounded-xl p-5 shadow-card">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-muted-foreground font-medium">Pencairan / Withdrawn</p>
-            <div className="h-8 w-8 rounded-lg bg-destructive/10 flex items-center justify-center">
-              <ArrowUpRight className="h-4 w-4 text-destructive" />
-            </div>
-          </div>
-          <p className="text-xl font-bold text-foreground">{formatCurrency(currentMonth.withdrawn)}</p>
-          <p className="text-[10px] text-muted-foreground mt-1">Bulan ini</p>
-        </div>
-        <div className="bg-card border rounded-xl p-5 shadow-card">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-muted-foreground font-medium">Micro-Fee Revenue</p>
-            <div className="h-8 w-8 rounded-lg bg-accent/50 flex items-center justify-center">
-              <TrendingUp className="h-4 w-4 text-foreground" />
-            </div>
-          </div>
-          <p className="text-xl font-bold text-foreground">{formatCurrency(currentMonth.fee)}</p>
-          <p className="text-[10px] text-primary font-medium mt-1">↑ 8.3% vs bulan lalu</p>
-        </div>
+        ))}
       </div>
 
-      {/* Monthly Summary Table */}
       <div className="bg-card border rounded-xl p-5 shadow-card space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Ringkasan Bulanan / Monthly Summary</h3>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold">Ringkasan Bulanan / Monthly Summary</h3>
+            <p className="text-xs text-muted-foreground">Pembayaran sukses per bulan, dari data Pembayaran.</p>
+          </div>
           <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-            <SelectTrigger className="w-[160px] h-8 text-xs">
+            <SelectTrigger className="w-[160px] h-8 text-xs" aria-label="Pilih bulan">
               <SelectValue placeholder="Semua Bulan" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Semua Bulan</SelectItem>
-              {monthlyFinanceData.map(m => (
-                <SelectItem key={m.month} value={m.month}>{m.month}</SelectItem>
+              {months.map((m) => (
+                <SelectItem key={m.month} value={m.month}>{m.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -207,32 +187,33 @@ function FinanceDashboard({ settings, update, handleSave }: { settings: any; upd
             <TableHeader>
               <TableRow>
                 <TableHead className="text-xs">Bulan / Month</TableHead>
-                <TableHead className="text-xs text-right">Pemasukan / Income</TableHead>
-                <TableHead className="text-xs text-right">Pencairan / Withdrawn</TableHead>
-                <TableHead className="text-xs text-right">Micro-Fee</TableHead>
+                <TableHead className="text-xs text-right">Diterima / Received</TableHead>
+                <TableHead className="text-xs text-right">Biaya Layanan</TableHead>
+                <TableHead className="text-xs text-right">Untuk Pondok</TableHead>
                 <TableHead className="text-xs text-right">Transaksi</TableHead>
-                <TableHead className="text-xs text-right">Net Balance</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(selectedMonth === "all" ? monthlyFinanceData : monthlyFinanceData.filter(m => m.month === selectedMonth)).map(m => (
-                <TableRow key={m.month}>
-                  <TableCell className="text-xs font-medium">{m.month}</TableCell>
-                  <TableCell className="text-xs text-right text-primary font-medium">{formatCurrency(m.income)}</TableCell>
-                  <TableCell className="text-xs text-right text-destructive font-medium">{formatCurrency(m.withdrawn)}</TableCell>
-                  <TableCell className="text-xs text-right">{formatCurrency(m.fee)}</TableCell>
-                  <TableCell className="text-xs text-right">{m.transactions.toLocaleString()}</TableCell>
-                  <TableCell className="text-xs text-right font-bold">{formatCurrency(m.income - m.withdrawn)}</TableCell>
-                </TableRow>
-              ))}
-              {selectedMonth === "all" && (
+              {shownMonths.length === 0 ? (
+                <TableRow><TableCell colSpan={5} className="text-center text-xs text-muted-foreground py-8">Belum ada pembayaran sukses.</TableCell></TableRow>
+              ) : (
+                shownMonths.map((m) => (
+                  <TableRow key={m.month}>
+                    <TableCell className="text-xs font-medium">{m.label}</TableCell>
+                    <TableCell className="text-xs text-right text-primary font-medium">{formatCurrency(m.received)}</TableCell>
+                    <TableCell className="text-xs text-right">{formatCurrency(m.fee)}</TableCell>
+                    <TableCell className="text-xs text-right font-bold">{formatCurrency(m.received - m.fee)}</TableCell>
+                    <TableCell className="text-xs text-right">{m.count.toLocaleString("id-ID")}</TableCell>
+                  </TableRow>
+                ))
+              )}
+              {selectedMonth === "all" && months.length > 1 && (
                 <TableRow className="bg-muted/30 font-bold">
                   <TableCell className="text-xs">Total</TableCell>
-                  <TableCell className="text-xs text-right text-primary">{formatCurrency(totalIncome)}</TableCell>
-                  <TableCell className="text-xs text-right text-destructive">{formatCurrency(totalWithdrawn)}</TableCell>
-                  <TableCell className="text-xs text-right">{formatCurrency(monthlyFinanceData.reduce((s, m) => s + m.fee, 0))}</TableCell>
-                  <TableCell className="text-xs text-right">{monthlyFinanceData.reduce((s, m) => s + m.transactions, 0).toLocaleString()}</TableCell>
-                  <TableCell className="text-xs text-right">{formatCurrency(totalBalance)}</TableCell>
+                  <TableCell className="text-xs text-right text-primary">{formatCurrency(totalReceived)}</TableCell>
+                  <TableCell className="text-xs text-right">{formatCurrency(totalFee)}</TableCell>
+                  <TableCell className="text-xs text-right">{formatCurrency(totalReceived - totalFee)}</TableCell>
+                  <TableCell className="text-xs text-right">{totalCount.toLocaleString("id-ID")}</TableCell>
                 </TableRow>
               )}
             </TableBody>
@@ -240,41 +221,17 @@ function FinanceDashboard({ settings, update, handleSave }: { settings: any; upd
         </div>
       </div>
 
-      {/* Transaction History */}
       <div className="bg-card border rounded-xl p-5 shadow-card space-y-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold">Riwayat Transaksi / Transaction History</h3>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:flex-initial">
-              <SearchIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
-                placeholder="Cari transaksi..."
-                value={txSearch}
-                onChange={e => setTxSearch(e.target.value)}
-                className="pl-8 h-8 text-xs w-full sm:w-[200px]"
-              />
-            </div>
-            <Select value={txFilter} onValueChange={(v) => setTxFilter(v as any)}>
-              <SelectTrigger className="w-[130px] h-8 text-xs">
-                <Filter className="h-3 w-3 mr-1.5" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Semua / All</SelectItem>
-                <SelectItem value="income">Pemasukan</SelectItem>
-                <SelectItem value="withdrawn">Pencairan</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
+        <h3 className="text-sm font-semibold">Riwayat Transaksi / Transaction History</h3>
+        <FilterBar state={txFilterState} />
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="text-xs">ID</TableHead>
                 <TableHead className="text-xs">Tanggal</TableHead>
-                <TableHead className="text-xs">Tipe</TableHead>
-                <TableHead className="text-xs">Keterangan</TableHead>
+                <TableHead className="text-xs">Status</TableHead>
+                <TableHead className="text-xs">Santri</TableHead>
                 <TableHead className="text-xs">Metode</TableHead>
                 <TableHead className="text-xs text-right">Jumlah</TableHead>
               </TableRow>
@@ -282,68 +239,44 @@ function FinanceDashboard({ settings, update, handleSave }: { settings: any; upd
             <TableBody>
               {filtered.length === 0 ? (
                 <TableRow><TableCell colSpan={6} className="text-center text-xs text-muted-foreground py-8">Tidak ada transaksi ditemukan</TableCell></TableRow>
-              ) : paginatedTx.map(tx => (
+              ) : txPager.pageRows.map((tx) => (
                 <TableRow key={tx.id}>
                   <TableCell className="text-xs font-mono">{tx.id}</TableCell>
                   <TableCell className="text-xs">{tx.date}</TableCell>
-                  <TableCell className="text-xs">
-                    <Badge variant={tx.type === "income" ? "default" : "destructive"} className="text-[10px]">
-                      {tx.type === "income" ? "Masuk" : "Keluar"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-xs">{tx.description}</TableCell>
+                  <TableCell className="text-xs"><Badge variant={LEDGER_TONE[tx.status] ?? "secondary"} className="text-[10px]">{tx.status}</Badge></TableCell>
+                  <TableCell className="text-xs">{tx.student}</TableCell>
                   <TableCell className="text-xs">{tx.method}</TableCell>
-                  <TableCell className={`text-xs text-right font-medium ${tx.type === "income" ? "text-primary" : "text-destructive"}`}>
-                    {tx.type === "income" ? "+" : "-"}{formatCurrency(tx.amount)}
-                  </TableCell>
+                  <TableCell className="text-xs text-right font-medium">{formatCurrency(tx.amount)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </div>
-        {/* Pagination */}
-        <div className="flex items-center justify-between pt-2">
-          <p className="text-xs text-muted-foreground">
-            Menampilkan {filtered.length === 0 ? 0 : (txPage - 1) * txPageSize + 1}–{Math.min(txPage * txPageSize, filtered.length)} dari {filtered.length} transaksi
-          </p>
-          <div className="flex items-center gap-1">
-            <Button variant="outline" size="sm" className="h-7 text-xs px-2" disabled={txPage <= 1} onClick={() => setTxPage(p => p - 1)}>
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </Button>
-            {Array.from({ length: txTotalPages }, (_, i) => (
-              <Button key={i} variant={txPage === i + 1 ? "default" : "outline"} size="sm" className="h-7 text-xs px-2.5 min-w-[28px]" onClick={() => setTxPage(i + 1)}>
-                {i + 1}
-              </Button>
-            ))}
-            <Button variant="outline" size="sm" className="h-7 text-xs px-2" disabled={txPage >= txTotalPages} onClick={() => setTxPage(p => p + 1)}>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
+        <Paginator state={txPager} unit="transaksi" className="px-0" />
       </div>
 
-      {/* Finance Settings */}
-      <div className="bg-card border rounded-xl p-5 shadow-card space-y-4">
-        <h3 className="text-sm font-semibold">Pengaturan Keuangan / Finance Settings</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label>Micro-Fee per Transaksi (Rp)</Label>
-            <Input type="number" value={settings.microFee} onChange={(e) => update("microFee", e.target.value)} />
+      <div className="bg-card border rounded-xl p-5 shadow-card space-y-3">
+        <h3 className="text-sm font-semibold">Gateway & Biaya Layanan / Gateway & Fee</h3>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+          <div>
+            <dt className="text-xs text-muted-foreground">Payment gateway aktif</dt>
+            <dd className="font-medium flex items-center gap-2">
+              {config ? config.providerLabel : "Memuat…"}
+              {config?.sandbox && <Badge variant="secondary" className="text-[10px]">Sandbox</Badge>}
+            </dd>
           </div>
-          <div className="space-y-2">
-            <Label>Payment Gateway</Label>
-            <Select value={settings.paymentGateway} onValueChange={(v) => update("paymentGateway", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="midtrans">Midtrans</SelectItem>
-                <SelectItem value="xendit">Xendit</SelectItem>
-              </SelectContent>
-            </Select>
+          <div>
+            <dt className="text-xs text-muted-foreground">Biaya layanan per transaksi</dt>
+            <dd className="font-medium">
+              {formatCurrency(DEFAULT_SERVICE_FEE.flat)} + {DEFAULT_SERVICE_FEE.percent}% (min {formatCurrency(DEFAULT_SERVICE_FEE.min)}, maks {formatCurrency(DEFAULT_SERVICE_FEE.max)})
+              {config && !config.payerPaysFee && <span className="text-xs text-muted-foreground"> · ditanggung pondok</span>}
+            </dd>
           </div>
-        </div>
-      </div>
-      <div className="flex justify-end">
-        <Button onClick={handleSave}>Simpan / Save</Button>
+        </dl>
+        <p className="text-xs text-muted-foreground">
+          Gateway dipilih lewat konfigurasi server (variabel lingkungan). Metode pembayaran, rekening dan siapa yang menanggung biaya diatur di{" "}
+          <Link to="/payments" className="text-primary underline underline-offset-2">Pembayaran</Link>. Pencairan dana dari gateway ke rekening pondok dilakukan di dashboard gateway dan tidak tercatat di sini.
+        </p>
       </div>
     </>
   );
@@ -375,11 +308,15 @@ function getCroppedImage(image: HTMLImageElement, crop: PixelCrop, format: strin
     canvas.width,
     canvas.height
   );
-  // Return data URL instead of blob URL for localStorage persistence
+  // Return a data URL (not a blob URL) so the logo can be saved in the database
   return Promise.resolve(canvas.toDataURL(format, 0.85));
 }
 
-const Settings = () => {
+/**
+ * `general` (/settings): institution profile, contacts, socials, branding.
+ * `developer` (/developer, Developer role only): platform micro-fee revenue and system switches.
+ */
+const Settings = ({ section = "general" }: { section?: "general" | "developer" }) => {
   const { isMaintenanceMode, maintenanceMessage, estimatedEnd, setMaintenanceMode, setMaintenanceMessage, setEstimatedEnd } = useMaintenance();
   const { activeTheme, customColor, applyTheme } = useThemeColor();
   const { logoMode, logoUrl, institutionName, tagline, setLogoMode, setLogoUrl, setInstitutionName, setTagline } = useLogo();
@@ -395,14 +332,10 @@ const Settings = () => {
   const [pendingCustomColor, setPendingCustomColor] = useState(customColor);
 
   // ─── Institution info state ───
-  const [settings, setSettings] = useState({
-    description: "Mencetak generasi Qur'ani yang berilmu, beramal, dan berakhlak mulia sejak 1985.",
-    address: "Jl. Pondok Pesantren No. 123, Kec. Cikarang, Kabupaten Bekasi, Jawa Barat 17530",
-    microFee: "500",
-    paymentGateway: "midtrans",
-    language: "bilingual",
-    timezone: "Asia/Jakarta",
-  });
+  // Public profile (footer) and internal system options are stored in the database.
+  const profile = useStore(siteProfileStore);
+  const system = useStore(systemSettingsStore);
+  const settings = { ...profile, ...system };
 
   // ─── Logo crop state ───
   const [cropDialogOpen, setCropDialogOpen] = useState(false);
@@ -412,34 +345,62 @@ const Settings = () => {
   const [logoFormat, setLogoFormat] = useState("image/png");
 
   // ─── Contacts state ───
-  const [contacts, setContacts] = useState<ContactInfo[]>(initialContacts);
+  // Phone, email and hours are the same records as Admin › Kontak (contact_info).
+  const contactRows = useStore(contactInfoStore);
+  const contacts: ContactInfo[] = contactRows
+    .filter((c) => contactTypes.some((t) => t.value === c.type))
+    .map((c) => ({ id: c.id, type: c.type, label: c.label, value: c.value, isActive: c.isActive === "Aktif" }));
+  const setContacts = (fn: (prev: ContactInfo[]) => ContactInfo[]) => {
+    const next = fn(contacts);
+    contactInfoStore.set((rows) => {
+      const editable = new Set(contacts.map((c) => c.id));
+      const kept = rows.filter((r) => !editable.has(r.id));
+      const mapped = next.map((c) => {
+        const old = rows.find((r) => r.id === c.id);
+        const icon = c.type === "Email" ? "Mail" : c.type === "Jam Operasional" ? "Clock" : "Phone";
+        return { ...(old ?? { icon }), id: c.id, type: c.type, label: c.label, value: c.value, isActive: c.isActive ? "Aktif" : "Nonaktif" };
+      });
+      return [...kept, ...mapped];
+    });
+  };
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<ContactInfo | null>(null);
   const [contactForm, setContactForm] = useState({ type: "Telepon", label: "", value: "", isActive: true });
 
   // ─── Social media state ───
-  const [socials, setSocials] = useState<SocialMedia[]>(initialSocials);
+  const socials: SocialMedia[] = useStore(socialStore);
+  const setSocials = socialStore.set;
+  const contactFilter = useListFilter(contacts, {
+    search: (c) => `${c.label} ${c.value}`,
+    searchPlaceholder: "Cari label / nilai kontak...",
+    filters: [
+      { key: "type", label: "Tipe", get: (c) => c.type },
+      { key: "active", label: "Status", get: (c) => (c.isActive ? "Aktif" : "Nonaktif") },
+    ],
+  });
+  const contactPager = usePagination(contactFilter.filtered);
+  const socialFilter = useListFilter(socials, {
+    search: (x) => `${x.platform} ${x.username} ${x.url}`,
+    searchPlaceholder: "Cari platform / username...",
+    filters: [
+      { key: "platform", label: "Platform", get: (x) => x.platform },
+      { key: "active", label: "Status", get: (x) => (x.isActive ? "Aktif" : "Nonaktif") },
+    ],
+  });
+  const socialPager = usePagination(socialFilter.filtered);
   const [socialDialogOpen, setSocialDialogOpen] = useState(false);
   const [editingSocial, setEditingSocial] = useState<SocialMedia | null>(null);
   const [socialForm, setSocialForm] = useState({ platform: "Instagram", username: "", url: "", isActive: true });
 
-  // ─── Developer password state ───
-  const [devPasswordInput, setDevPasswordInput] = useState("");
-  const [devUnlocked, setDevUnlocked] = useState(false);
-  const [devPasswordError, setDevPasswordError] = useState(false);
-  const DEV_PASSWORD = "developerganteng";
+  // The developer section (platform revenue, system switches) is for the Developer role; the server enforces the
+  // same permission on every write.
+  const { hasPermission } = useAuth();
+  const canManageSystem = hasPermission("developer.access");
 
-  const handleDevPasswordSubmit = () => {
-    if (devPasswordInput === DEV_PASSWORD) {
-      setDevUnlocked(true);
-      setDevPasswordError(false);
-      toast.success("Akses diberikan / Access granted", { duration: 3000 });
-    } else {
-      setDevPasswordError(true);
-    }
+  const update = (key: string, value: string) => {
+    if (key === "description" || key === "address") siteProfileStore.set((p) => ({ ...p, [key]: value }));
+    else systemSettingsStore.set((p) => ({ ...p, [key]: value }));
   };
-
-  const update = (key: string, value: string) => setSettings((p) => ({ ...p, [key]: value }));
 
   // ─── Logo handlers ───
   const handleLogoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -470,7 +431,13 @@ const Settings = () => {
         URL.revokeObjectURL(logoUrl);
       }
       const croppedUrl = await getCroppedImage(cropImageRef.current, completedCrop, logoFormat);
-      setLogoUrl(croppedUrl);
+      try {
+        // Stored as a file on the server; the setting keeps only the link.
+        setLogoUrl(await uploadDataUrl(croppedUrl));
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Logo gagal diunggah. Coba lagi.");
+        return;
+      }
       setCropDialogOpen(false);
       toast.success("Logo berhasil di-crop dan disimpan / Logo cropped & saved", { duration: 4000 });
     }
@@ -501,7 +468,7 @@ const Settings = () => {
       setContacts(prev => prev.map(c => c.id === editingContact.id ? { ...c, ...contactForm } : c));
       toast.success("Kontak diperbarui / Contact updated", { duration: 4000 });
     } else {
-      const newId = `C${String(contacts.length + 1).padStart(3, "0")}`;
+      const newId = makeId("C");
       setContacts(prev => [...prev, { id: newId, ...contactForm }]);
       toast.success("Kontak ditambahkan / Contact added", { duration: 4000 });
     }
@@ -528,7 +495,7 @@ const Settings = () => {
       setSocials(prev => prev.map(s => s.id === editingSocial.id ? { ...s, ...socialForm } : s));
       toast.success("Media sosial diperbarui / Social media updated", { duration: 4000 });
     } else {
-      const newId = `S${String(socials.length + 1).padStart(3, "0")}`;
+      const newId = makeId("S");
       setSocials(prev => [...prev, { id: newId, ...socialForm }]);
       toast.success("Media sosial ditambahkan / Social media added", { duration: 4000 });
     }
@@ -546,15 +513,20 @@ const Settings = () => {
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
       <div className="mb-6">
-        <h1 className="text-lg font-bold">Pengaturan / Settings</h1>
-        <p className="text-sm text-muted-foreground">Konfigurasi sistem dan informasi pesantren</p>
+        {section === "developer" ? (
+          <>
+            <h1 className="flex items-center gap-2 text-lg font-bold"><ShieldCheck className="h-5 w-5 text-primary" aria-hidden="true" /> Panel Developer</h1>
+            <p className="text-sm text-muted-foreground">Pendapatan micro-fee platform, pengaturan keuangan dan sistem. Hanya terlihat oleh peran Developer.</p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-lg font-bold">Pengaturan / Settings</h1>
+            <p className="text-sm text-muted-foreground">Profil, kontak, media sosial dan tampilan pesantren</p>
+          </>
+        )}
       </div>
 
-      <Tabs defaultValue="general" className="max-w-5xl">
-        <TabsList>
-          <TabsTrigger value="general">Umum / General</TabsTrigger>
-          <TabsTrigger value="developer" className="gap-1.5"><Lock className="h-3.5 w-3.5" /> Developer</TabsTrigger>
-        </TabsList>
+      <Tabs value={section} className="max-w-5xl">
 
         {/* ═══════════ GENERAL TAB ═══════════ */}
         <TabsContent value="general" className="space-y-6 mt-4">
@@ -736,6 +708,7 @@ const Settings = () => {
                 </DialogContent>
               </Dialog>
             </div>
+            <FilterBar state={contactFilter} className="mb-3" />
             <Table>
               <TableHeader>
                 <TableRow>
@@ -747,7 +720,7 @@ const Settings = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {contacts.map((c) => {
+                {contactPager.pageRows.map((c) => {
                   const Icon = getContactIcon(c.type);
                   return (
                     <TableRow key={c.id}>
@@ -773,12 +746,16 @@ const Settings = () => {
                 })}
               </TableBody>
             </Table>
+            <Paginator state={contactPager} unit="kontak" className="px-0" />
           </div>
 
           {/* ── Social Media ── */}
           <div className="bg-card border rounded-xl p-5 shadow-card space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Media Sosial / Social Media</h3>
+              <div>
+                <h3 className="text-sm font-semibold">Media Sosial / Social Media</h3>
+                <p className="text-xs text-muted-foreground">Akun yang aktif tampil di kolom "Media Sosial" pada footer situs.</p>
+              </div>
               <Dialog open={socialDialogOpen} onOpenChange={setSocialDialogOpen}>
                 <DialogTrigger asChild>
                   <Button size="sm" onClick={handleAddSocial}><Plus className="h-4 w-4 mr-1" /> Tambah / Add</Button>
@@ -829,6 +806,7 @@ const Settings = () => {
                 </DialogContent>
               </Dialog>
             </div>
+            <FilterBar state={socialFilter} className="mb-3" />
             <Table>
               <TableHeader>
                 <TableRow>
@@ -840,7 +818,7 @@ const Settings = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {socials.map((s) => {
+                {socialPager.pageRows.map((s) => {
                   const SIcon = getSocialIcon(s.platform);
                   return (
                     <TableRow key={s.id}>
@@ -866,6 +844,7 @@ const Settings = () => {
                 })}
               </TableBody>
             </Table>
+            <Paginator state={socialPager} unit="akun" className="px-0" />
           </div>
 
           <div className="flex justify-end">
@@ -905,6 +884,9 @@ const Settings = () => {
                         <li>Program</li>
                         <li>Galeri</li>
                         <li>Berita</li>
+                        <li>Pendaftaran</li>
+                        <li>Tutorial</li>
+                        <li>Kebijakan Privasi</li>
                       </ul>
                     </div>
 
@@ -934,7 +916,7 @@ const Settings = () => {
                             return (
                               <div key={s.id} className="flex items-center gap-1.5 text-[11px] text-muted-foreground bg-muted/50 rounded-md px-2 py-1">
                                 <SIcon className="h-3.5 w-3.5" />
-                                <span>{s.username}</span>
+                                <span>{s.platform}</span>
                               </div>
                             );
                           })}
@@ -947,18 +929,8 @@ const Settings = () => {
 
                   <div className="border-t mt-6 pt-4 flex flex-col sm:flex-row items-center justify-between gap-2">
                     <p className="text-[10px] text-muted-foreground">© {new Date().getFullYear()} {institutionName}. All rights reserved.</p>
-                    <div className="flex items-center gap-2">
-                      {activeSocials.map(s => {
-                        const SIcon = getSocialIcon(s.platform);
-                        return (
-                          <div key={s.id} className="h-6 w-6 rounded-full bg-muted flex items-center justify-center" title={s.platform}>
-                            <SIcon className="h-3 w-3 text-muted-foreground" />
-                          </div>
-                        );
-                      })}
-                      <div className="flex items-center gap-1 text-[10px] text-muted-foreground ml-2">
-                        <ShieldCheck className="h-3 w-3" /> Login Administrator
-                      </div>
+                    <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <ShieldCheck className="h-3 w-3" /> Login Administrator
                     </div>
                   </div>
                 </div>
@@ -970,37 +942,7 @@ const Settings = () => {
 
         {/* ═══════════ DEVELOPER TAB ═══════════ */}
         <TabsContent value="developer" className="space-y-6 mt-4">
-          {!devUnlocked ? (
-            <div className="min-h-[60vh] flex items-center justify-center">
-            <div className="bg-card border rounded-xl p-8 shadow-card flex flex-col items-center gap-5 max-w-md w-full">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-warning/10">
-                <Lock className="h-8 w-8 text-warning" />
-              </div>
-              <div className="text-center">
-                <h3 className="text-lg font-bold text-foreground mb-1">Akses Developer / Developer Access</h3>
-                <p className="text-sm text-muted-foreground">Area ini memerlukan password developer untuk mengakses pengaturan keuangan, sistem, dan manajemen konten khusus.</p>
-              </div>
-              <div className="w-full space-y-3">
-                <Input
-                  type="password"
-                  placeholder="Masukkan password developer..."
-                  value={devPasswordInput}
-                  onChange={(e) => { setDevPasswordInput(e.target.value); setDevPasswordError(false); }}
-                  onKeyDown={(e) => e.key === "Enter" && handleDevPasswordSubmit()}
-                  className={devPasswordError ? "border-destructive" : ""}
-                />
-                {devPasswordError && (
-                  <p className="text-xs text-destructive flex items-center gap-1">
-                    <AlertTriangle className="h-3 w-3" /> Password salah. Coba lagi.
-                  </p>
-                )}
-                <Button onClick={handleDevPasswordSubmit} className="w-full">
-                  <Lock className="h-4 w-4 mr-2" /> Buka Akses / Unlock
-                </Button>
-              </div>
-            </div>
-            </div>
-           ) : (
+          {canManageSystem && (
             <>
               {/* Developer Sub-tabs */}
               <Tabs defaultValue="dev-finance" className="w-full">
@@ -1010,7 +952,7 @@ const Settings = () => {
                 </TabsList>
 
                 <TabsContent value="dev-finance" className="space-y-6 mt-0">
-                  <FinanceDashboard settings={settings} update={update} handleSave={handleSave} />
+                  <FinanceDashboard />
                 </TabsContent>
 
                 <TabsContent value="dev-system" className="space-y-6 mt-0">

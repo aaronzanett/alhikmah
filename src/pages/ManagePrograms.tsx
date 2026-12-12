@@ -1,9 +1,15 @@
 import { CrudPage, CrudColumn, CrudFormField, CrudFilter } from "@/components/CrudPage";
 import { getIconComponent } from "@/lib/iconMap";
-import { programsData, type ProgramItem, programCategories } from "@/data/programsData";
+import { useStore } from "@/lib/store";
+import { normalizeProgram, programStore, resolveProgramImage, type ProgramItem, programCategories } from "@/data/programsData";
 
 const columns: CrudColumn<ProgramItem>[] = [
   { key: "id", label: "ID", className: "w-20" },
+  {
+    key: "image",
+    label: "Foto",
+    render: (val) => <img src={resolveProgramImage(val || "")} alt="" className="h-10 w-14 rounded-md object-cover" />,
+  },
   { key: "title", label: "Judul / Title" },
   {
     key: "category",
@@ -94,6 +100,12 @@ const formFields: CrudFormField[] = [
   },
   { key: "badge", label: "Label / Badge", type: "text", placeholder: "Contoh: Unggulan (kosongkan jika tidak ada)" },
   { key: "highlights", label: "Tag / Highlights", type: "text", placeholder: "Pisahkan dengan koma, contoh: Hafalan 30 juz, Metode Mutqin, Sanad" },
+  { key: "image", label: "Foto pratinjau (lanskap, min. 1200×800 px)", type: "image", resolveImage: resolveProgramImage },
+  { key: "overview", label: "Penjelasan lengkap (tampil di detail program)", type: "textarea", placeholder: "Bagaimana program berjalan sehari-hari, metode, dan pendampingan" },
+  { key: "level", label: "Jenjang / Peserta", type: "text", placeholder: "Contoh: MTs & MA" },
+  { key: "duration", label: "Durasi", type: "text", placeholder: "Contoh: 3 tahun" },
+  { key: "schedule", label: "Jadwal", type: "text", placeholder: "Contoh: Ba'da Subuh & ba'da Maghrib" },
+  { key: "outcomes", label: "Target capaian", type: "text", placeholder: "Pisahkan dengan koma, contoh: Hafalan 30 juz, Ijazah tahfidz" },
   { key: "order", label: "Urutan / Order", type: "number", placeholder: "Urutan tampil di halaman depan" },
   {
     key: "status",
@@ -123,13 +135,17 @@ const filters: CrudFilter[] = [
 ];
 
 const ManagePrograms = () => {
+  const programs = useStore(programStore);
   return (
     <CrudPage<ProgramItem>
       title="Program / Programs"
       subtitle="Kelola program unggulan yang ditampilkan di halaman depan website."
       columns={columns}
       formFields={formFields}
-      initialData={programsData}
+      initialData={programs}
+      normalize={normalizeProgram}
+      onDataChange={(rows) => programStore.set(rows.map(normalizeProgram))}
+      dateKey="createdAt"
       filters={filters}
       searchKeys={["title", "category", "description"]}
       searchPlaceholder="Cari program..."

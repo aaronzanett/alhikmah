@@ -13,7 +13,7 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import {
   type UserType, type TutorialStepData, type TutorialSectionData,
-  loadTutorialData, loadProgress, saveProgress, getIconComponent
+  useTutorialData, loadProgress, saveProgress, getIconComponent
 } from "@/data/tutorialData";
 
 const userTypeConfig: Record<UserType, { label: string; icon: React.ReactNode; color: string }> = {
@@ -148,8 +148,8 @@ export default function Tutorial() {
   const [progress, setProgress] = useState<Record<string, boolean>>(loadProgress);
   const { toast } = useToast();
 
-  // Load managed tutorial data from localStorage
-  const tutorialData = loadTutorialData();
+  // Managed tutorial content from the database (or the bundled default)
+  const tutorialData = useTutorialData();
 
   useEffect(() => {
     saveProgress(progress);
@@ -182,7 +182,6 @@ export default function Tutorial() {
   // Get visible FAQ
   const visibleFaq = tutorialData.faq.filter(f => f.isVisible);
 
-  const config = userTypeConfig[activeTab];
 
   return (
     <div className="min-h-screen bg-background">
@@ -194,7 +193,7 @@ export default function Tutorial() {
               <BookOpen className="h-4 w-4" />
               Panduan Pengguna
             </div>
-            <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-4">
+            <h1 className="font-display text-3xl md:text-4xl font-bold leading-[1.1] text-foreground mb-4">
               Tutorial Penggunaan Aplikasi
             </h1>
             <p className="text-muted-foreground text-lg">
@@ -209,7 +208,7 @@ export default function Tutorial() {
       <section className="container mx-auto px-4 py-12 max-w-4xl">
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as UserType)}>
           <TabsList className="grid w-full grid-cols-3 mb-8">
-            {(Object.entries(userTypeConfig) as [UserType, typeof config][]).map(([key, cfg]) => (
+            {(Object.entries(userTypeConfig) as [UserType, (typeof userTypeConfig)[UserType]][]).map(([key, cfg]) => (
               <TabsTrigger key={key} value={key} className="gap-2 text-xs sm:text-sm">
                 {cfg.icon}
                 <span className="hidden sm:inline">{cfg.label}</span>
@@ -220,7 +219,7 @@ export default function Tutorial() {
             ))}
           </TabsList>
 
-          {(Object.entries(userTypeConfig) as [UserType, typeof config][]).map(([key, cfg]) => (
+          {(Object.entries(userTypeConfig) as [UserType, (typeof userTypeConfig)[UserType]][]).map(([key, cfg]) => (
             <TabsContent key={key} value={key}>
               {/* Progress bar */}
               <Card className="mb-6 border-border/60">
@@ -241,7 +240,7 @@ export default function Tutorial() {
                   </div>
                   <Progress value={progressPercent} className="h-2" />
                   <p className="text-xs text-muted-foreground mt-2">
-                    {key === "admin" && "Panduan lengkap untuk Super Admin, Branch Admin, Treasurer, Academic Staff, dan Dormitory Supervisor."}
+                    {key === "admin" && "Panduan lengkap untuk staf: Developer, Super Admin, Admin Cabang, Bendahara, Staf Akademik, dan Musyrif."}
                     {key === "guardian" && "Panduan untuk orang tua / wali santri dalam memantau perkembangan anak."}
                     {key === "student" && "Panduan untuk santri dalam mengakses informasi akademik dan keuangan."}
                   </p>

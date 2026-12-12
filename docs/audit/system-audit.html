@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Al-Hikmah — Full System Audit (UI, UX &amp; Data Flow)</title>
+<style>
+  :root{--bg:#fbfaf7;--card:#fff;--ink:#1d2321;--mute:#5d6863;--line:#e3e0d8;--brand:#0f6b4f;--ok:#1f8a5b;--okbg:#e6f4ec;--warn:#a86a00;--warnbg:#fdf1dc;--bad:#b3261e;--badbg:#fbe6e4;--info:#2f5fa8;--infobg:#e7eefa}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:1080px;margin:0 auto;padding:40px 24px 80px}
+  h1{font-size:30px;line-height:1.2;margin:0 0 6px}
+  h2{font-size:21px;margin:48px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+  h3{font-size:16px;margin:24px 0 8px}
+  p,li{max-width:78ch}
+  .sub{color:var(--mute);margin:0 0 24px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .kpi b{display:block;font-size:26px;line-height:1.1}
+  .kpi span{color:var(--mute);font-size:13px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13.5px;margin:10px 0 18px}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:#f3f1ec;font-weight:600}
+  tr:last-child td{border-bottom:0}
+  .scroll{overflow-x:auto}
+  .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+  .ok{background:var(--okbg);color:var(--ok)} .warn{background:var(--warnbg);color:var(--warn)} .bad{background:var(--badbg);color:var(--bad)} .info{background:var(--infobg);color:var(--info)}
+  .m{color:var(--ok);font-weight:700} .v{color:var(--info);font-weight:600} .n{color:#b9b5ab}
+  .matrix td,.matrix th{text-align:center} .matrix td:first-child,.matrix th:first-child{text-align:left}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:12px 0}
+  .finding{border-left:4px solid var(--line)}
+  .finding.crit{border-left-color:var(--bad)} .finding.high{border-left-color:#d9822b} .finding.med{border-left-color:var(--warn)} .finding.low{border-left-color:#9aa39f}
+  .finding h3{margin:0 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  code{background:#f1efe9;padding:1px 5px;border-radius:5px;font-size:12.5px}
+  svg{max-width:100%;height:auto;display:block}
+  svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+  nav.toc{columns:2;font-size:14px} nav.toc a{color:var(--brand)}
+  @media (max-width:640px){nav.toc{columns:1}}
+</style>
+</head>
+<body>
+<main>
+
+<h1>Al-Hikmah — Full System Audit</h1>
+<p class="sub">UI, UX and data flow of every feature · first audit 5 Dec 2026 · <strong>last updated 10 Dec 2026 (revision 8: pre-launch security review — 26 defects fixed, automatic guardian notifications, tutorials rewritten, user manual)</strong> · local build (Vite :8080, Hono API :3001, Postgres)</p>
+<p class="sub">This file is the reference for the system's current status. Every change and re-test is added to the revision log below and reflected in the sections it affects.</p>
+
+<div class="kpis">
+  <div class="kpi"><b>73</b><span>routes (9 public · 42 admin · 14 wali · 8 santri); 72 crawled twice, <code>/developer</code> added in rev. 7</span></div>
+  <div class="kpi"><b>9</b><span>roles (8 crawled end-to-end; Developer added and checked in rev. 7)</span></div>
+  <div class="kpi"><b>82</b><span>DB collections mapped (4 new in rev. 6), 77 round-trip tested</span></div>
+  <div class="kpi"><b>0</b><span>findings open (C1 rev. 2 · H1 rev. 3 · H2, H3, M1–M4, L1 rev. 4 · S1–S2 and review items rev. 8); 6 residual risks recorded (§7)</span></div>
+  <div class="kpi"><b>64</b><span>defects fixed so far (26 in rev. 8)</span></div>
+  <div class="kpi"><b>153/153</b><span>tests pass (73 API · 80 unit) · lint, types, build clean</span></div>
+</div>
+
+<h2 id="log" style="border-top:0;margin-top:24px">Revision log</h2>
+<div class="scroll"><table>
+  <tr><th>Rev.</th><th>Date</th><th>What changed</th><th>Verified by</th></tr>
+  <tr><td>1</td><td>5 Dec 2026</td><td>Full audit: route crawl for 8 roles, a round-trip on 78 collections, access-control tests, mobile sweep. 6 defects fixed (§8, #1–6). Backup found broken (C1).</td><td>105 tests; crawl with 0 errors</td></tr>
+  <tr><td>2</td><td>6 Dec 2026</td><td><strong>C1 resolved:</strong> backup and restore moved to the server (<code>server/backup.ts</code>, <code>/api/backup</code>). The browser snapshot and restore helpers were removed. Re-testing found two more defects, both fixed: anonymous visitors requested private data (a 401 on every public page), and a React warning on the hero images. Restore preview refined. <code>docs/BACKUP.md</code> updated.</td><td>109 tests (4 new); restore on the real DB compared row by row; full re-crawl (§11)</td></tr>
+  <tr><td>3</td><td>7 Dec 2026</td><td><strong>H1 resolved.</strong> The wali portal's savings deposit and pocket-money top-up now run through the payment gateway as two new payment purposes, <code>savings</code> and <code>pocket_topup</code>. The server credits the balance only once the payment is confirmed, and only once (migration <code>0003_payment_purposes</code>). Dashboard charts are computed from bills. Settings › Keuangan reads the Payments ledger, and its unlinked micro-fee and gateway inputs were replaced by the real configuration. New finding M4: the Developer tab is gated by a password in the browser bundle.</td><td>114 tests (2 API, 3 unit new); both flows paid in the browser on the real DB, then removed (§11)</td></tr>
+  <tr><td>4</td><td>7 Dec 2026</td><td><strong>All open findings resolved.</strong> H2: inventory belongs to a branch. H3: records link by id (subjects, programs, children, NIS); renames cascade; one-time repair <code>npm run db:link</code> applied. M1: loading, failed and empty states; retry banner; denied-page toast; Indonesian 404 inside the site layout; "berita tidak ditemukan". M2: semesters computed, testimonials editable, "Lanjutkan pembayaran" for PSB. M3: uploads stored in a <code>files</code> table (migration <code>0004_files</code>), gzip responses, quiet refresh every 60 s and on focus, attendance limited to 400 days. M4: Developer tab shown by permission, both browser passwords removed. L1: labels on icon buttons, dead code removed, numbers stored as numbers. The backup schedule now runs on the server (encrypted, retention, history, download). The canteen till, cash top-up and savings withdrawal are server transactions, and balances are server-owned. Seven more defects found while re-testing, all fixed (§8 #25–31).</td><td>130 tests (16 API, 3 unit new); full crawl for super admin, wali and santri; live checks on the real DB, test data removed (§11)</td></tr>
+  <tr><td>5</td><td>7 Dec 2026</td><td><strong>Public navigation.</strong> The navbar now reads Beranda, Tentang, Program, Galeri, Berita, Pendaftaran ↗, Tutorial ↗, Kontak. Galeri and Berita jump to the sections on the homepage instead of opening <code>/gallery</code> and <code>/news</code>; those pages stay reachable from each section's "Lihat semua" link. On the homepage the link for the section being read is highlighted as you scroll. On other pages the matching link is highlighted (Pendaftaran on <code>/registration</code> and the form, Tutorial on <code>/tutorial</code>, Galeri on <code>/gallery</code>, Berita on <code>/news</code> and articles). Links to other pages carry an ↗ arrow. Section jumps clear the sticky navbar, and smooth scrolling is turned off for reduced motion. <strong>Footer:</strong> the row of social icons beside "Login Administrator" was removed (the "Media Sosial" column stays). The footer menu now matches the navbar. Admin › Pengaturan: the footer preview matches the live footer, and the social media card says where active accounts appear. One defect found while testing, fixed (§8 #32).</td><td>130 tests; browser checks at 375, 768 and 1024 px and full width (§11)</td></tr>
+  <tr><td>6</td><td>7 Dec 2026</td><td><strong>Admission workflow.</strong> <em>Homepage:</em> each program card shows a live notice from the backend (open until a date, opens on a date, closed, or "Ikut lewat PSB" for co-curricular programs). The register buttons in the program dialog, the hero and the admission section show only while registration is open. <em>Acceptance:</em> choosing the "accepted" status (default "Lulus Seleksi") or "Terima &amp; buat akun" opens <strong>Terima santri</strong>. The admin picks branch, program, class and dorm room (occupancy shown, full rooms disabled), and one server transaction (<code>POST /api/admissions/:id/accept</code>) then does everything once: NIS, santri record, guardian record (a sibling's guardian is linked, or a new one is made if the admin says a shared phone belongs to someone else), santri and wali logins with temporary passwords, a permanent virtual account, and a WhatsApp message in the new outbox. A second click, a second admin or the same child registered twice is refused (409). <em>Accounts:</em> new logins must change the temporary password before anything else (migration <code>0005_user_must_change_password</code>, <code>POST /api/auth/password</code>). <em>WhatsApp:</em> the outbox opens each message in WhatsApp (wa.me); once marked sent, the passwords are removed from the server; "Kata sandi baru &amp; kirim ulang" resets both. <em>Payments:</em> one fixed VA per santri (sandbox, BSI by default). A transfer pays the oldest whole unpaid bills and keeps the rest as credit, once per reference. The VA card shows in the wali and santri bills pages. <em>Settings:</em> Pengaturan penerimaan (accepted status, NIS prefix and digits, wali login by phone or e-mail, password length, VA bank, portal address, message template with preview). <em>Student data:</em> /students opens with group cards by class, dorm, program or tier; a card filters the table. <em>Tiers:</em> Jenjang &amp; tingkat (on /classes and /academic-year) defines levels and what follows the last level (graduate or continue into another tier); year-end promotion follows it instead of a fixed list. Three defects found while testing, fixed (§8 #33–35).</td><td>142 tests (7 API, 5 unit new); acceptance, outbox, password change and VA card run in the browser on the real DB, test data removed (§11)</td></tr>
+  <tr><td>7</td><td>8 Dec 2026</td><td><strong>Navbar:</strong> the active-link highlight is one element that slides from the current link to the next one (it no longer drops in from above or below), and it moves as soon as a link is clicked. <strong>Dashboard:</strong> quick-action buttons for frequent tasks (shown by permission: Terima pendaftar, Buat tagihan, Catat pengeluaran, Setor tabungan, Cari santri, Input nilai, Absensi, Perizinan, Kirim pengumuman); stat cards for unpaid and overdue bills; a <strong>Laporan keuangan bulanan</strong> with a month picker (this month by default, with a jump to the latest month that has data), income, bills for the period and % paid, expenses and balance, each compared with the previous month, a 6-month cash-flow chart, expenses by category, and the largest unpaid bills with links. <strong>Data:</strong> masking was removed at the owner's request: guardian, alumni and visitor phone numbers, e-mails and NIKs are shown in full (the "Tampilkan" toggle and its audit entry are gone). Students, guardians, bills and alumni have a visible "Detail" button; details link santri ↔ wali, VA, bills, savings and pocket money, with WhatsApp and phone buttons. Pages accept <code>?detail=</code>, <code>?q=</code> and <code>?baru=1</code> links. /students has a Virtual Account column and "Buat VA (n)", which gives active santri without a VA their permanent VA (<code>POST /api/admissions/va/backfill</code>). Accepted registrations link to the new santri, wali and bills, and offer "Pesan WhatsApp". <strong>Developer role:</strong> a new <code>developer</code> role with every permission plus <code>developer.access</code> (migration <code>0006_developer_role</code>; demo account developer@pesantren.id). Its <strong>Developer</strong> menu (Panel Developer at <code>/developer</code>, Kelola Tutorial) is hidden from every other role and holds micro-fee revenue, finance &amp; system settings (maintenance mode, theme, language/time zone) and tutorials. /settings keeps only the institution settings. Micro-fee figures on /payments show only to developers. Developer accounts are invisible to, and cannot be created, edited or deleted by, other roles. Three defects found while testing, fixed (§8 #36–38).</td><td>146 tests (2 API, 2 unit new); every change opened in the browser on the real DB as developer and super admin, test data removed (§11)</td></tr>
+  <tr><td>8</td><td>10 Dec 2026</td><td><strong>Pre-launch security review.</strong> An independent code review of the whole app found 2 critical and 8 important issues plus minor ones; all were fixed except six residual risks, which are recorded in §7 (S3). <em>Critical:</em> the sandbox payment provider could run in production and anyone could "simulate" a payment (S1); seeded demo accounts kept the shared password (S2). <em>Important:</em> santri accounts were treated as guardians; family writes were not limited to allowed fields (a wali could file an already-approved leave or post as the musyrif); chat messages could be slipped into another family's thread; temporary passwords did not block data access; login lockout could be raced and the client IP was taken from a spoofable header; balances could race on settlement; a family row's branch came from the browser. <em>Other fixes:</em> server-stamped audit actor, temporary admin-set passwords, unique login identifiers, VA queue, backup lock, secure cookie on HTTPS. <strong>Notifications:</strong> automatic guardian notices were never generated although pages said "notifikasi dikirim"; a new <code>POST /api/notify</code> now writes them for leave, late return, clinic, violation, SP, Alpha, new bills and payments. <strong>Chat:</strong> new threads go to "Musyrif asrama" and the first musyrif to reply takes them; closed threads reopen. <strong>Tutorials</strong> rewritten (47 staff, 15 wali, 8 santri steps, 11 FAQ). <strong>User manual</strong> written: <code>docs/Panduan-Pengguna-Al-Hikmah.docx</code>.</td><td>153 tests (+7 API, +1 unit); chat, leave and notification flow in the browser on the real DB</td></tr>
+</table></div>
+
+<nav class="toc card">
+  <a href="#method">1. Method &amp; coverage</a><br>
+  <a href="#arch">2. Architecture &amp; data flow</a><br>
+  <a href="#map">3. Site map</a><br>
+  <a href="#matrix">4. Feature × database matrix</a><br>
+  <a href="#roles">5. Role-access matrix</a><br>
+  <a href="#security">6. Access-control tests</a><br>
+  <a href="#findings">7. Findings by severity</a><br>
+  <a href="#fixed">8. Fixed during the audit</a><br>
+  <a href="#ux">9. UX, accessibility &amp; responsive</a><br>
+  <a href="#roadmap">10. Recommended roadmap</a><br>
+  <a href="#retest">11. Re-test results (rev. 2–8)</a><br>
+  <a href="#log">Revision log</a>
+</nav>
+
+<h2 id="method">1. Method &amp; coverage</h2>
+<table>
+  <tr><th>Layer</th><th>What was done</th><th>Result</th></tr>
+  <tr><td>Static map</td><td>Every route in <code>App.tsx</code>, every sidebar link and permission, every <code>createStore</code> and every rule in <code>src/lib/collections.ts</code> were cross-referenced.</td><td><span class="pill ok">All routes resolve</span> <span class="pill ok">No store without a DB rule</span></td></tr>
+  <tr><td>Browser crawl</td><td>An in-page crawler opened every route as super admin, branch admin, treasurer, academic staff, musyrif, wali, santri and anonymous visitor. It recorded console errors, failed requests, error boundaries, "undefined"/"NaN" text and broken internal links.</td><td><span class="pill warn">4 defects found</span>, all fixed</td></tr>
+  <tr><td>API round-trip</td><td>For each of the 78 collections: write a probe row, read it back, delete it. Probes were removed afterwards.</td><td><span class="pill ok">77/78 pass</span>. <code>audit_log</code> is append-only by design.</td></tr>
+  <tr><td>Database content</td><td>Row counts and cross-references (student NIS, programs, subjects, branches, guardians).</td><td><span class="pill warn">Integrity gaps</span> (§7)</td></tr>
+  <tr><td>Access control</td><td>Anonymous, cross-branch, cross-family, foreign-origin and overwrite attempts against the API.</td><td><span class="pill bad">1 hole</span>, fixed and covered by tests</td></tr>
+  <tr><td>Workflows</td><td>UI CRUD (Inventory), delete confirmation, registration, payments (VA/QRIS/manual), backup, gateway settings.</td><td><span class="pill ok">All work</span>. Backup was broken in rev. 1 and is fixed in rev. 2.</td></tr>
+  <tr><td>Responsive</td><td>Every route at 375 px wide, checked for horizontal overflow.</td><td><span class="pill ok">0 overflowing pages</span></td></tr>
+</table>
+
+<h2 id="arch">2. Architecture &amp; data flow</h2>
+<p>Every feature reads and writes through a single generic layer. A page subscribes to a <em>store</em>. The store loads <code>/api/collections/:key</code> and sends a diff to <code>/sync</code> when the page changes data. The server checks the collection's rule (role, branch scope, family scope, public fields) and writes JSONB rows to the <code>records</code> table. Payments and Backup are the only features with their own endpoints. Backup reads and writes the tables directly, so it never depends on what the browser has loaded.</p>
+
+<div class="card">
+<svg viewBox="0 0 1000 430" role="img" aria-label="Architecture diagram">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6863"/></marker></defs>
+  <!-- browser -->
+  <rect x="10" y="10" width="300" height="410" rx="14" fill="#f3f1ec" stroke="#e3e0d8"/>
+  <text x="26" y="36" font-size="14" font-weight="700" fill="#1d2321">Browser (React, :8080)</text>
+  <rect x="30" y="52" width="260" height="58" rx="10" fill="#fff" stroke="#cfcac0"/>
+  <text x="44" y="76" font-size="13" font-weight="600">Pages (72 routes)</text>
+  <text x="44" y="96" font-size="12" fill="#5d6863">Public · Admin · Portal Wali · Santri</text>
+  <rect x="30" y="134" width="260" height="70" rx="10" fill="#fff" stroke="#cfcac0"/>
+  <text x="44" y="158" font-size="13" font-weight="600">createStore × 78</text>
+  <text x="44" y="178" font-size="12" fill="#5d6863">useStore() · in-memory cache</text>
+  <text x="44" y="194" font-size="12" fill="#b3261e">no loading / error state exposed</text>
+  <rect x="30" y="228" width="260" height="58" rx="10" fill="#fff" stroke="#cfcac0"/>
+  <text x="44" y="252" font-size="13" font-weight="600">Hardcoded data</text>
+  <text x="44" y="272" font-size="12" fill="#a86a00">testimonials, semesters</text>
+  <rect x="30" y="310" width="260" height="58" rx="10" fill="#fff" stroke="#cfcac0"/>
+  <text x="44" y="334" font-size="13" font-weight="600">PaymentFlow / GatewayPanel</text>
+  <text x="44" y="354" font-size="12" fill="#5d6863">registration fee · santri bills</text>
+  <line x1="160" y1="110" x2="160" y2="132" stroke="#5d6863" marker-end="url(#a)"/>
+  <!-- api -->
+  <rect x="360" y="10" width="330" height="410" rx="14" fill="#e7eefa" stroke="#c9d7ef"/>
+  <text x="376" y="36" font-size="14" font-weight="700">Hono API (:3001)</text>
+  <rect x="380" y="52" width="290" height="58" rx="10" fill="#fff" stroke="#b7c8e6"/>
+  <text x="394" y="76" font-size="13" font-weight="600">Auth · session · CSRF/origin check</text>
+  <text x="394" y="96" font-size="12" fill="#5d6863">foreign origin → 403</text>
+  <rect x="380" y="134" width="290" height="90" rx="10" fill="#fff" stroke="#b7c8e6"/>
+  <text x="394" y="158" font-size="13" font-weight="600">/api/collections/:key</text>
+  <text x="394" y="178" font-size="12" fill="#5d6863">GET list/doc · POST /sync · PUT /doc</text>
+  <text x="394" y="196" font-size="12" fill="#5d6863">rules: perms, branch, family, public,</text>
+  <text x="394" y="212" font-size="12" fill="#5d6863">publicCreate + publicDefaults, appendOnly</text>
+  <rect x="380" y="248" width="290" height="70" rx="10" fill="#fff" stroke="#b7c8e6"/>
+  <text x="394" y="272" font-size="13" font-weight="600">/api/payments/*</text>
+  <text x="394" y="292" font-size="12" fill="#5d6863">intents · confirm · verify · webhooks</text>
+  <text x="394" y="308" font-size="12" fill="#5d6863">amount always resolved on server</text>
+  <rect x="380" y="340" width="290" height="58" rx="10" fill="#fff" stroke="#a9d3ba"/>
+  <text x="394" y="364" font-size="13" font-weight="600" fill="#1f8a5b">/api/backup (super admin)</text>
+  <text x="394" y="384" font-size="12" fill="#5d6863">export · dry-run · restore in 1 transaction</text>
+  <line x1="670" y1="369" x2="758" y2="130" stroke="#5d6863" marker-end="url(#a)"/>
+  <!-- db -->
+  <rect x="740" y="10" width="250" height="300" rx="14" fill="#e6f4ec" stroke="#bfe0cd"/>
+  <text x="756" y="36" font-size="14" font-weight="700">PostgreSQL</text>
+  <rect x="760" y="52" width="210" height="90" rx="10" fill="#fff" stroke="#a9d3ba"/>
+  <text x="774" y="76" font-size="13" font-weight="600">records</text>
+  <text x="774" y="96" font-size="12" fill="#5d6863">collection · id · branch</text>
+  <text x="774" y="112" font-size="12" fill="#5d6863">data JSONB (78 collections)</text>
+  <text x="774" y="128" font-size="12" fill="#a86a00">images inline as data URLs</text>
+  <rect x="760" y="160" width="210" height="58" rx="10" fill="#fff" stroke="#a9d3ba"/>
+  <text x="774" y="184" font-size="13" font-weight="600">payment_intents</text>
+  <text x="774" y="204" font-size="12" fill="#5d6863">payment_events (dedupe)</text>
+  <rect x="760" y="236" width="210" height="58" rx="10" fill="#fff" stroke="#a9d3ba"/>
+  <text x="774" y="260" font-size="13" font-weight="600">users · sessions</text>
+  <text x="774" y="280" font-size="12" fill="#5d6863">7 users · 12 branches</text>
+  <rect x="740" y="340" width="250" height="58" rx="12" fill="#fdf1dc" stroke="#ecd19e"/>
+  <text x="756" y="364" font-size="13" font-weight="600">Payment gateway</text>
+  <text x="756" y="384" font-size="12" fill="#5d6863">sandbox now; Midtrans/Xendit later</text>
+  <!-- arrows -->
+  <line x1="290" y1="169" x2="378" y2="179" stroke="#5d6863" marker-end="url(#a)"/>
+  <line x1="290" y1="339" x2="378" y2="283" stroke="#5d6863" marker-end="url(#a)"/>
+  <line x1="670" y1="179" x2="758" y2="97" stroke="#5d6863" marker-end="url(#a)"/>
+  <line x1="670" y1="283" x2="758" y2="189" stroke="#5d6863" marker-end="url(#a)"/>
+  <line x1="670" y1="300" x2="738" y2="365" stroke="#5d6863" marker-end="url(#a)"/>
+  <line x1="290" y1="257" x2="330" y2="257" stroke="#a86a00" stroke-dasharray="4 4"/>
+  <text x="296" y="248" font-size="11" fill="#a86a00">✕ DB</text>
+</svg>
+</div>
+
+<h3>Store life-cycle</h3>
+<div class="card">
+<svg viewBox="0 0 1000 170" role="img" aria-label="Store lifecycle">
+  <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6863"/></marker></defs>
+  <rect x="10" y="40" width="170" height="64" rx="10" fill="#fff" stroke="#cfcac0"/><text x="24" y="66" font-size="13" font-weight="600">Initial value</text><text x="24" y="86" font-size="12" fill="#5d6863">private: [] · public: demo</text>
+  <rect x="220" y="40" width="170" height="64" rx="10" fill="#fff" stroke="#cfcac0"/><text x="234" y="66" font-size="13" font-weight="600">First useStore()</text><text x="234" y="86" font-size="12" fill="#5d6863">GET (private: only if signed in)</text>
+  <rect x="430" y="10" width="170" height="56" rx="10" fill="#e6f4ec" stroke="#a9d3ba"/><text x="444" y="34" font-size="13" font-weight="600">Loaded</text><text x="444" y="52" font-size="12" fill="#5d6863">DB rows in cache</text>
+  <rect x="430" y="86" width="170" height="70" rx="10" fill="#fdf1dc" stroke="#ecd19e"/><text x="444" y="110" font-size="13" font-weight="600">Error</text><text x="444" y="128" font-size="12" fill="#5d6863">banner + "Coba lagi";</text><text x="444" y="144" font-size="12" fill="#5d6863">retried when back online</text>
+  <rect x="640" y="10" width="170" height="56" rx="10" fill="#fff" stroke="#cfcac0"/><text x="654" y="34" font-size="13" font-weight="600">set()/update()</text><text x="654" y="52" font-size="12" fill="#5d6863">diff → POST /sync</text>
+  <rect x="640" y="86" width="340" height="70" rx="10" fill="#e6f4ec" stroke="#a9d3ba"/><text x="654" y="110" font-size="13" font-weight="600">Quiet refresh (rev. 4)</text><text x="654" y="128" font-size="12" fill="#5d6863">every 60 s and on focus; skipped while a save is</text><text x="654" y="144" font-size="12" fill="#5d6863">pending; loading / empty / failed shown apart</text>
+  <line x1="180" y1="72" x2="218" y2="72" stroke="#5d6863" marker-end="url(#b)"/>
+  <line x1="390" y1="64" x2="428" y2="40" stroke="#5d6863" marker-end="url(#b)"/>
+  <line x1="390" y1="82" x2="428" y2="118" stroke="#5d6863" marker-end="url(#b)"/>
+  <line x1="600" y1="38" x2="638" y2="38" stroke="#5d6863" marker-end="url(#b)"/>
+</svg>
+</div>
+
+<h2 id="map">3. Site map</h2>
+<p>All 72 routes open without errors for the roles allowed to see them. No internal link points to a missing route. The sidebar shows exactly the items the route guards allow.</p>
+<div class="scroll"><table>
+  <tr><th>Area</th><th>Routes</th><th>Layout / guard</th></tr>
+  <tr><td>Public (9)</td><td><code>/</code> <code>/gallery</code> <code>/news</code> <code>/news/:id</code> <code>/registration</code> <code>/registration/form</code> <code>/tutorial</code> <code>/privacy</code> <code>*</code> (404)</td><td>PublicLayout, including the Indonesian 404 page (rev. 4). Navbar (rev. 5): Beranda · Tentang · Program · Galeri · Berita jump to <code>/#home</code>, <code>/#about</code>, <code>/#programs</code>, <code>/#gallery</code>, <code>/#news</code>, and Kontak to <code>/#contact</code>; Pendaftaran ↗ and Tutorial ↗ open their pages. <code>/gallery</code> and <code>/news</code> are linked from the homepage sections and the footer no longer links to them. <code>/registration?bayar=&lt;no&gt;</code> opens "Lanjutkan pembayaran".</td></tr>
+  <tr><td>Login (2)</td><td><code>/login</code> (wali &amp; santri) <code>/login/admin</code></td><td>—</td></tr>
+  <tr><td>Admin: core (8)</td><td>/dashboard /branches /students /guardians /users /classes /subjects /academic-year</td><td rowspan="6">DashboardLayout + ProtectedRoute(perm)</td></tr>
+  <tr><td>Admin: academic (6)</td><td>/grades /report-card /attendance /tahfidz /teachers /alumni</td></tr>
+  <tr><td>Admin: boarding (6)</td><td>/discipline /leave /clinic /visitors /rooms /inventory</td></tr>
+  <tr><td>Admin: finance (6)</td><td>/bills /payments /expenses /savings /pocket-money /payroll</td></tr>
+  <tr><td>Admin: comms &amp; system (6)</td><td>/notifications /messages /audit-log /backup /data-protection /settings /developer (rev. 7, Developer role only)</td></tr>
+  <tr><td>Admin: website &amp; PSB (9)</td><td>/content/hero /content/home /content/gallery /content/news /content/messages /content/programs /content/registration /registrations /manage-tutorial</td></tr>
+  <tr><td>Portal wali (14)</td><td>/portal, /portal/child · grades · tahfidz · attendance · discipline · leave · bills · savings · pocket-money · messages · visits · notifications · privacy</td><td>GuardianLayout, family-scoped (NIS)</td></tr>
+  <tr><td>Portal santri (8)</td><td>/student, /student/profile · schedule · grades · tahfidz · attendance · bills · savings</td><td>StudentLayout, own NIS only</td></tr>
+</table></div>
+<p><span class="pill info">New rev. 7</span> Route <code>/developer</code> (Panel Developer: micro-fee revenue, finance &amp; system settings); <code>/manage-tutorial</code> now needs <code>developer.access</code>. New API <code>POST /api/admissions/va/backfill</code>. Deep links: <code>?detail=&lt;id&gt;</code> opens a record's detail, <code>?q=</code> pre-fills the search, <code>?baru=1</code> opens the add form (students, guardians, bills, expenses and other CRUD pages; savings, pocket money and alumni read <code>?q=</code>).</p>
+<p><span class="pill info">New rev. 6</span> No new routes. New API: <code>POST /api/admissions/:id/accept</code>, <code>/api/admissions/outbox/:id/sent</code>, <code>/api/admissions/outbox/:id/resend</code>, <code>/api/admissions/va/:nis/simulate</code> (sandbox only) and <code>POST /api/auth/password</code>. New dialogs: Terima santri, Kotak keluar, Pengaturan penerimaan (all on /registrations) and Jenjang &amp; tingkat (/classes, /academic-year). A full-screen "Buat kata sandi Anda" covers every portal until a temporary password is replaced.</p>
+<p><span class="pill ok">Removed rev. 4</span> The unrouted <code>src/pages/ManageContact.tsx</code> and the unused helpers in <code>mockData.ts</code> were deleted. <code>mockData</code> is only used for seeding.</p>
+
+<h2 id="matrix">4. Feature × database matrix</h2>
+<div class="legend"><span><span class="pill ok">Linked</span> reads and writes the DB</span><span><span class="pill warn">Partial</span> DB-backed, with hardcoded parts</span><span><span class="pill bad">Not linked</span> simulated or static</span></div>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>Collections</th><th>Status</th><th>Notes</th></tr>
+  <tr><td>Dashboard</td><td>students, bills, payments, attendance…</td><td><span class="pill ok">Linked</span></td><td>Fixed in rev. 3. KPI cards and both charts come from <code>bills</code> in the selected branch: paid vs. open Rupiah per billing period, and the count per status. Empty states shown when there are no bills.</td></tr>
+  <tr><td>Branches, Users, Students, Guardians</td><td>branches, users, students, guardians</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: guardians store <code>childrenNis</code>; names are a display copy kept in step when a santri is renamed.</td></tr>
+  <tr><td>Classes, Subjects, Academic year, Teachers</td><td>classes, subjects, teachers, teaching_*</td><td><span class="pill ok">Linked</span></td><td></td></tr>
+  <tr><td>Grades / Report card</td><td>grades, report_card_config, report_card_templates, files</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: semesters computed from the data up to the next semester ("Ganjil 2025/2026" form; 125 old labels normalized). Grades link to subjects by <code>subjectId</code> (the 5 missing subjects were created). Templates are uploaded to the <code>files</code> table.</td></tr>
+  <tr><td>Attendance, Tahfidz</td><td>attendance (2,403 rows), tahfidz_targets, tahfidz_logs</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: the screen gets the last 400 days (older rows stay in the DB and backups). Responses are gzip-compressed.</td></tr>
+  <tr><td>Alumni</td><td>alumni</td><td><span class="pill ok">Linked</span></td><td></td></tr>
+  <tr><td>Discipline, Leave, Clinic, Visitors</td><td>violations, warning_letters, leave_requests, clinic_visits, visit_*</td><td><span class="pill ok">Linked</span></td><td></td></tr>
+  <tr><td>Rooms</td><td>rooms</td><td><span class="pill ok">Linked</span></td><td></td></tr>
+  <tr><td>Inventory</td><td>inventory</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: every item belongs to a branch (form field, filter, column). Branch staff save into their own branch; global admins must choose. 14 items backfilled to Pusat. Quantity is a number.</td></tr>
+  <tr><td>Bills, Payments</td><td>bills, payments, payment_intents</td><td><span class="pill ok">Linked</span></td><td>Gateway layer is live (sandbox). Rev. 4: amounts stored as whole-number Rupiah. The 10 seeded "Lunas" bills have no <code>paidAt</code> (no real date exists; the UI shows "Lunas").</td></tr>
+  <tr><td>Expenses, Payroll</td><td>expenses, payroll_runs</td><td><span class="pill ok">Linked</span></td><td>payroll_runs is empty (never used).</td></tr>
+  <tr><td>Savings (admin)</td><td>savings</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: withdrawals run on the server (<code>POST /api/savings/withdraw</code>) in a locked transaction; balance and history are server-owned, so a stale page can't erase an online deposit.</td></tr>
+  <tr><td>Savings deposit (portal wali)</td><td>savings, payment_intents, payments</td><td><span class="pill ok">Linked</span></td><td>Fixed in rev. 3. "Setor Tabungan" chooses an amount (Rp 10.000–5.000.000) and pays it through the gateway (purpose <code>savings</code>). The deposit appears in the history only after payment is confirmed.</td></tr>
+  <tr><td>Pocket money (admin)</td><td>pocket_accounts, pocket_txs</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: "Kasir kantin" is a real till (<code>POST /api/pocket/charge</code>): QR token, card number or NIS (USB/Bluetooth scanners type into the field). Card status, per-transaction and daily limits and balance are checked on the server in a locked transaction; refusals are recorded. Cash top-up also runs on the server; the balance is server-owned.</td></tr>
+  <tr><td>Pocket money top-up (portal)</td><td>pocket_accounts, pocket_txs, payment_intents, payments</td><td><span class="pill ok">Linked</span></td><td>Fixed in rev. 3. Paid through the gateway (purpose <code>pocket_topup</code>). On confirmation, the server adds to the card balance and writes a "Top Up" transaction.</td></tr>
+  <tr><td>Notifications, Messages</td><td>notif_templates, announcements, delivery_logs, guardian_inbox, chat_*</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: lists on screen refresh quietly every 60 s and when the tab regains focus.</td></tr>
+  <tr><td>Audit log</td><td>audit_log</td><td><span class="pill ok">Linked</span></td><td>Append-only, as intended.</td></tr>
+  <tr><td>Backup &amp; restore (manual)</td><td>all of <code>records</code>, branches, payment_intents, payment_events, files → backup_runs, audit_log</td><td><span class="pill ok">Linked</span></td><td>Fixed in rev. 2 (C1). Exported from the server with a manifest and checksum. Restore is previewed, transactional and verified. Rev. 4: format 3 also carries uploaded files; version-2 files still restore.</td></tr>
+  <tr><td>Backup schedule</td><td>backup_config → backup_runs, audit_log, <code>BACKUP_DIR</code></td><td><span class="pill ok">Linked</span></td><td>Rev. 4: the API runs it daily after the set time (WIB), AES-256-GCM encrypted, prunes by retention, logs success or failure, and offers "Simpan di server" and a download per stored file. The unlinked "destination" and "email" fields were removed and the 7 made-up history rows deleted. Off-site copy: sync <code>BACKUP_DIR</code> (docs/BACKUP.md).</td></tr>
+  <tr><td>Data protection (PDP)</td><td>pdp_*</td><td><span class="pill ok">Linked</span></td><td>The one consent whose NIS isn't in students belongs to an alumna (in <code>alumni</code>): valid.</td></tr>
+  <tr><td>Settings</td><td>site_*, system_settings, option_lists, contact_info, files</td><td><span class="pill ok">Linked</span></td><td>Finance tab fixed in rev. 3 (Payments ledger, real gateway and fee). Rev. 4: the tab is "Keuangan &amp; Sistem", shown only with <code>settings.manage</code>; no password. The cropped logo is uploaded to the <code>files</code> table.</td></tr>
+  <tr><td>Homepage</td><td>hero_*, programs, news, site_profile, home-testimonials</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: testimonials are edited in Admin › Konten Beranda › Testimoni; visitors get only "Aktif" rows, in order.</td></tr>
+  <tr><td>Gallery, News</td><td>gallery, news, files</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: uploads go to <code>/api/files</code> (type checked from the bytes; 5 MB images, 10 MB PDF/DOCX; cached for a year); records keep a short link. No inline images were in the DB; <code>db:link</code> moves any it finds.</td></tr>
+  <tr><td>Contact form → Messages</td><td>contact_messages</td><td><span class="pill ok">Linked</span></td><td>Status is now forced to "Belum Dibaca" on the server.</td></tr>
+  <tr><td>Registration (PSB)</td><td>registrations, psb_fee_config, psb_status_steps, payment_intents</td><td><span class="pill ok">Linked</span></td><td>Rev. 4: registrations carry <code>programId</code> (all 12 linked; old titles mapped). "Lanjutkan pembayaran" finds an unpaid registration by number + guardian phone (<code>POST /api/payments/registration-lookup</code>, rate-limited); the form's payment step links to it.</td></tr>
+  <tr><td>Admission: accept, accounts, outbox</td><td>registrations (<code>acceptance</code>, server-only), students, guardians, users, wa_outbox, admission_settings, audit_log</td><td><span class="pill ok">Linked</span></td><td>New rev. 6. One server transaction per acceptance. <code>wa_outbox</code> cannot be written from a page; the registration's <code>acceptance</code> stamp is kept by the server on every save.</td></tr>
+  <tr><td>Virtual accounts</td><td>virtual_accounts (<code>credit</code> server-only), bills, payments</td><td><span class="pill warn">Partial</span></td><td>New rev. 6. Numbers come from the sandbox provider (bank prefix + NIS). Real bank numbers need the Xendit fixed-VA adapter and its callback (§10).</td></tr>
+  <tr><td>Education tiers &amp; promotion</td><td>education_tiers, classes, students, alumni</td><td><span class="pill ok">Linked</span></td><td>New rev. 6. Replaces the fixed VII→XII map in Tutup Tahun Ajaran; class levels come from the tiers.</td></tr>
+  <tr><td>Homepage program notices</td><td>programs, registration settings (admission window)</td><td><span class="pill ok">Linked</span></td><td>New rev. 6. Updates on focus and every 60 s without a reload.</td></tr>
+  <tr><td>Tutorial</td><td>tutorial_content</td><td><span class="pill ok">Linked</span></td><td></td></tr>
+  <tr><td>Portal wali &amp; santri (other pages)</td><td>family-scoped reads</td><td><span class="pill ok">Linked</span></td><td>Verified: wali sees only NIS 2024031.</td></tr>
+</table></div>
+
+<h3>Data integrity found in the database</h3>
+<div class="scroll"><table>
+  <tr><th>Issue</th><th>Count</th><th>Effect</th></tr>
+  <tr><td>Registrations pointing to programs that no longer exist (Reguler, STEM &amp; Digital, Bilingual)</td><td>8 → <b>0</b></td><td><span class="pill ok">Fixed rev. 4</span> Mapped to today's programs; all 12 carry <code>programId</code>.</td></tr>
+  <tr><td>Grades referencing subjects not in <code>subjects</code> (Kimia, Biologi, Tafsir Al-Qur'an, Fisika, Tahfidz; IPA was an alias)</td><td>5 → <b>0</b></td><td><span class="pill ok">Fixed rev. 4</span> Subjects created; 304 grade and teaching rows linked by <code>subjectId</code>, 0 unlinked.</td></tr>
+  <tr><td>Guardian → child links stored as names</td><td>all → <b>0</b></td><td><span class="pill ok">Fixed rev. 4</span> 15 guardians carry <code>childrenNis</code>.</td></tr>
+  <tr><td>Inventory without a branch</td><td>14 → <b>0</b></td><td><span class="pill ok">Fixed rev. 4</span> Assigned to Pusat; new items always get a branch.</td></tr>
+  <tr><td>Numbers stored as strings (e.g. inventory quantity "3")</td><td>193 → <b>0</b></td><td><span class="pill ok">Fixed rev. 4</span> Bills, payments, expenses, rooms, subjects, inventory, classes; forms now save numbers.</td></tr>
+  <tr><td>Grade semesters in mixed formats ("Ganjil 2025" vs "Ganjil 2025/2026")</td><td>125 → <b>0</b></td><td><span class="pill ok">Fixed rev. 4</span> Normalized. Before this, the demo santri's 2025/26 grades were invisible in Admin › Nilai.</td></tr>
+  <tr><td>"Lunas" bills without <code>paidAt</code></td><td>10 (seed)</td><td><span class="pill info">Accepted</span> No real payment date exists, so none was invented. The UI shows "Lunas".</td></tr>
+  <tr><td>Empty collections: payroll_runs, report_card_templates</td><td>2</td><td>Features have never been used. Not a defect.</td></tr>
+</table></div>
+
+<h2 id="roles">5. Role-access matrix</h2>
+<p class="legend"><span><span class="m">M</span> manage</span><span><span class="v">V</span> view</span><span><span class="n">—</span> no access (redirected)</span></p>
+<div class="scroll"><table class="matrix">
+  <tr><th>Module</th><th>Developer</th><th>Super admin</th><th>Branch admin</th><th>Treasurer</th><th>Academic</th><th>Musyrif</th></tr>
+  <tr><td>Dashboard</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="v">V</td></tr>
+  <tr><td>Students</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="v">V</td><td class="v">V</td></tr>
+  <tr><td>Guardians</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Classes</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="m">M</td><td class="n">—</td></tr>
+  <tr><td>Subjects · Grades</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="n">—</td><td class="m">M</td><td class="n">—</td></tr>
+  <tr><td>Attendance · Tahfidz</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="n">—</td><td class="m">M</td><td class="m">M</td></tr>
+  <tr><td>Teachers</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="v">V</td><td class="n">—</td></tr>
+  <tr><td>Academic year</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="m">M</td><td class="n">—</td></tr>
+  <tr><td>Education tiers (rev. 6)</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="m">M</td><td class="n">—</td></tr>
+  <tr><td>Alumni</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="n">—</td><td class="v">V</td><td class="n">—</td></tr>
+  <tr><td>Discipline</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="v">V</td><td class="m">M</td></tr>
+  <tr><td>Leave · Visitors</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="n">—</td><td class="m">M</td></tr>
+  <tr><td>Clinic</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="n">—</td><td class="n">—</td><td class="m">M</td></tr>
+  <tr><td>Rooms · Inventory</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="n">—</td><td class="m">M</td></tr>
+  <tr><td>Bills · Payments · Expenses · Savings · Payroll</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="m">M</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Pocket money</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="m">M</td><td class="n">—</td><td class="v">V</td></tr>
+  <tr><td>Notifications</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="v">V</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Messages</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="n">—</td><td class="n">—</td><td class="v">V</td></tr>
+  <tr><td>Audit log</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Data protection</td><td class="m">M</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Backup · Users · Branches · Settings (institution) · Website content · PSB</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Accept santri · WhatsApp outbox · admission settings (rev. 6)</td><td class="m">M</td><td class="m">M</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Virtual accounts (rev. 6)</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="v">V</td><td class="v">V</td></tr>
+  <tr><td>Developer menu: micro-fee revenue, finance &amp; system settings, tutorials (rev. 7)</td><td class="m">M</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Developer accounts (rev. 7)</td><td class="m">M</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+</table></div>
+<p>Accepting is tied to <code>registrations.manage</code>; a staff account limited to one branch can accept only into that branch (API test). No page can write a VA or an outbox message; the VA simulator needs <code>payments.manage</code> and works only on the sandbox. Wali and santri see their own VA. The Developer role (rev. 7) has every permission plus <code>developer.access</code> and sees all branches; developer accounts do not appear in Pengguna for anyone else. Wali (14 portal pages) and santri (8 pages) see only their own family's or their own NIS data. The crawl confirmed that every role's sidebar matches this table. A role that opens a page outside its permissions is redirected to its home page with a toast, "Anda tidak memiliki akses ke halaman itu" (rev. 4).</p>
+
+<h2 id="security">6. Access-control tests (API)</h2>
+<table>
+  <tr><th>Attempt</th><th>Expected</th><th>Result</th></tr>
+  <tr><td>Anonymous visitor reads a private collection (students, bills…)</td><td>Refused</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Anonymous visitor reads <code>contact_info</code></td><td>Only active rows</td><td><span class="pill ok">Pass</span> after fix (previously returned 0 rows, so the footer was empty)</td></tr>
+  <tr><td>Wali reads another family's data</td><td>Only NIS 2024031</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Branch admin writes a Pusat student</td><td>403</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Request from a foreign Origin</td><td>403</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Anonymous visitor creates a student</td><td>401</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Anonymous visitor overwrites an existing registration id</td><td>Refused</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Anonymous registration with status "Lulus Seleksi", payment "Lunas", score 100</td><td>Server sets its own values</td><td><span class="pill ok">Pass</span> after fix (previously accepted as sent)</td></tr>
+  <tr><td>Anonymous contact message with status "Sudah Dibalas"</td><td>Forced to "Belum Dibaca"</td><td><span class="pill ok">Pass</span> after fix</td></tr>
+  <tr><td>Delete from <code>audit_log</code></td><td>Refused (append-only)</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Backup export or restore by an anonymous visitor</td><td>401</td><td><span class="pill ok">Pass</span> (rev. 2)</td></tr>
+  <tr><td>Backup export by branch admin, treasurer, academic staff, musyrif, wali or santri</td><td>403</td><td><span class="pill ok">Pass</span> (rev. 2)</td></tr>
+  <tr><td>Restore a tampered file (checksum), an old browser file (v1) or a foreign file</td><td>422, nothing changed</td><td><span class="pill ok">Pass</span> (rev. 2)</td></tr>
+  <tr><td>Upload a script labelled as an image, or an undeclared ZIP; upload as wali or visitor</td><td>415 / 403 / 401</td><td><span class="pill ok">Pass</span> (rev. 4)</td></tr>
+  <tr><td>Global admin saves an inventory item without a branch</td><td>403 "Pilih cabang"</td><td><span class="pill ok">Pass</span> (rev. 4)</td></tr>
+  <tr><td>Registration lookup with the wrong phone number</td><td>404, nothing revealed</td><td><span class="pill ok">Pass</span> (rev. 4)</td></tr>
+  <tr><td>Canteen charge, cash top-up or savings withdrawal from another branch, by a wali, or over the limits</td><td>403 / refused and recorded / 409</td><td><span class="pill ok">Pass</span> (rev. 4)</td></tr>
+  <tr><td>Page save that sends an old balance or ledger (pocket, savings)</td><td>Stored values kept</td><td><span class="pill ok">Pass</span> (rev. 4)</td></tr>
+  <tr><td>Download a stored backup with a path such as <code>../.env</code></td><td>404</td><td><span class="pill ok">Pass</span> (rev. 4)</td></tr>
+  <tr><td>Super admin lists users, creates a developer, turns a developer into a super admin, or deletes one</td><td>Developer hidden; 403 for each write</td><td><span class="pill ok">Pass</span> (rev. 7)</td></tr>
+  <tr><td>Super admin switches maintenance mode (or theme, tutorials)</td><td>403; only <code>developer.access</code> may</td><td><span class="pill ok">Pass</span> (rev. 7)</td></tr>
+  <tr><td>Super admin opens <code>/developer</code></td><td>Redirected with "Anda tidak memiliki akses"</td><td><span class="pill ok">Pass</span> (rev. 7, browser)</td></tr>
+  <tr><td>VA backfill by an account without <code>payments.manage</code> (branch admin)</td><td>403</td><td><span class="pill ok">Pass</span> (rev. 7, API test). A branch-limited account with that permission would only reach its own branch; no demo role has that combination, so it is untested.</td></tr>
+  <tr><td>Santri account reads chat, changes pocket-card limits, or files a leave</td><td>403</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Wali files a leave with status "Disetujui" and another branch</td><td>Stored as "Menunggu", branch = santri's branch</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Wali posts a chat message as "musyrif" with another author, or edits the musyrif's message</td><td>Stored as from wali with the wali's name; edit ignored</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Wali posts into another family's thread (also by sending own NIS)</td><td>403</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Account with a temporary password reads or writes any collection</td><td>403 <code>password_change_required</code></td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Branch admin files a violation for another branch's santri, labelled with own branch</td><td>403</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Client sends audit actor/role, or a new savings account with a balance</td><td>Server stamps actor; balance 0</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Treasurer sends a discipline notice; wali sends any notice; branch staff notifies another branch's family</td><td>403 / 403 / skipped</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Same notice sent twice (same ref)</td><td>Stored once</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Sandbox provider with <code>NODE_ENV=production</code>; simulate a payment in production without <code>payments.manage</code></td><td>API refuses to start / 403</td><td><span class="pill ok">Pass</span> (rev. 8 (env + route))</td></tr>
+  <tr><td>Production start while a demo account keeps the default seed password</td><td>API refuses to start</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Unknown account vs. locked account at login</td><td>Same 401 message; per-IP throttle 429</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+  <tr><td>Guessable registration id (old format)</td><td>403</td><td><span class="pill ok">Pass</span> (rev. 8)</td></tr>
+</table>
+
+<h2 id="findings">7. Findings by severity</h2>
+
+<div class="card finding crit" style="border-left-color:var(--ok)">
+<h3><span class="pill bad">Critical</span> <span class="pill ok">Resolved in rev. 2</span> C1 · Backup exports mostly empty data, and restore can wipe modules</h3>
+<p>"Backup sekarang" produced a 43 KB file with 77 modules, and <strong>45 of them were empty</strong>: students, grades, bills, attendance, users, classes, subjects, rooms, inventory, guardians, expenses, payments, savings, registrations, teachers and others. The run was still recorded as "Berhasil".</p>
+<p><strong>Cause:</strong> <code>snapshotStores</code> calls <code>store.get()</code> on stores that the current page never loaded, so it reads their placeholder <code>[]</code>. <code>restoreStores</code> calls <code>set(value)</code>, which syncs a diff. Restoring a file like this would delete every row of any module whose store is loaded at that moment. The page text itself calls the feature a mockup.</p>
+<p><strong>Fix (rev. 2):</strong></p>
+<ul>
+  <li><code>server/backup.ts</code> adds <code>GET /api/backup/export</code> and <code>POST /api/backup/restore</code> (super admin, <code>backup.manage</code>).</li>
+  <li>The export reads every row from PostgreSQL: all modules, branches and payment tables. It writes a manifest (count per module), a SHA-256 checksum, a <code>backup_runs</code> row and an audit entry.</li>
+  <li>Restore runs a dry-run preview first, then one transaction that verifies every module count. A mismatch rolls everything back. The audit log and the backup history are merged, never overwritten. Branches are only upserted.</li>
+  <li>Accounts and password hashes are left out of the file on purpose.</li>
+  <li>The browser helpers <code>snapshotStores</code> and <code>restoreStores</code> were deleted.</li>
+</ul>
+<p><strong>Verified:</strong></p>
+<ul>
+  <li>The export now holds 3,793 rows from 73 modules (1.3 MB); before, it was 43 KB with 45 empty modules.</li>
+  <li>After a probe item was added and the file restored through the UI, the database matched a pre-test copy on every row's data, scope, order and author. Timestamps differ only below the millisecond, and no history rows were lost.</li>
+  <li>4 new API tests.</li>
+</ul>
+</div>
+
+<div class="card finding high">
+<h3><span class="pill bad">High</span> <span class="pill ok">Resolved in rev. 3</span> H1 · Features that look real but aren't linked to the database</h3>
+<ul>
+  <li>Portal wali › Tabungan: deposit and transfer only show a toast.</li>
+  <li>Portal wali › Uang saku: "Top up" is a mockup toast. The payment layer has no <code>savings</code> or <code>pocket_topup</code> purpose yet.</li>
+  <li>Dashboard: the monthly-payments and payment-status charts are static arrays.</li>
+  <li>Settings › Keuangan: the figures and transactions are static.</li>
+</ul>
+<p>A wali can believe they have topped up an account when nothing happened. Fix: add the two purposes to <code>resolvePayable</code>/<code>changeStatus</code> and compute the charts from <code>payments</code>/<code>bills</code>. Alternatively, hide these controls until they work.</p>
+<p><strong>Fix (rev. 3):</strong></p>
+<ul>
+  <li>Two new payment purposes, <code>savings</code> and <code>pocket_topup</code> (order prefixes <code>TAB-</code> and <code>SAKU-</code>). The wali chooses the amount, and the server checks it: Rp 10.000–5.000.000, and only for the wali's or santri's own NIS. It also refuses if the santri has no savings account or card.</li>
+  <li>The balance is credited inside the same transaction that marks the payment paid. Because "paid" is final, a repeated gateway notification cannot credit twice. The credit also checks for its own order id.</li>
+  <li>A manual transfer works as for bills: the wali presses "Saya sudah transfer", and the balance changes only when a treasurer approves it.</li>
+  <li>The database check on <code>payment_intents.purpose</code> was widened (migration <code>0003_payment_purposes.sql</code>).</li>
+  <li>The portal pages use a shared <code>TopUpDialog</code> (amount, then the normal <code>PaymentFlow</code>). The fake method list and the "Mockup" toast are gone.</li>
+  <li>Dashboard charts come from <code>billsByPeriod</code> and <code>billStatusCounts</code>, and Settings › Keuangan from <code>ledgerByMonth</code> (<code>src/lib/finance.ts</code>, unit-tested).</li>
+</ul>
+<p><strong>Verified:</strong> In the browser as the demo wali on the real DB, a Rp 100.000 VA deposit raised savings from Rp 1.200.000 to Rp 1.300.000 only after the sandbox reported it paid. A Rp 50.000 manual-transfer top-up stayed at Rp 70.000 while in review, then rose to Rp 120.000 when the treasurer approved it, and the open portal page updated itself. Both test payments were then removed and the balances restored.</p>
+</div>
+
+<div class="card finding high" style="border-left-color:var(--ok)">
+<h3><span class="pill warn">High</span> <span class="pill ok">Resolved in rev. 4</span> H2 · Inventory ignores branches</h3>
+<p>Inventory items had no branch field and the form didn't ask for one, so every branch admin and musyrif saw and edited all items from every branch.</p>
+<p><strong>Fix (rev. 4):</strong> new collection rule <code>branchRequired</code>. On save, branch staff are put in their own branch, and a global admin who leaves it empty is refused with "Pilih cabang untuk data ini". The Inventory page has a branch field, filter and column. <code>npm run db:link</code> assigned the 14 existing items to Pusat.</p>
+<p><strong>Verified:</strong> API test (branch admin → own branch; super admin without a branch → 403; with a branch → 200). The DB has 0 items without a branch.</p>
+</div>
+
+<div class="card finding high" style="border-left-color:var(--ok)">
+<h3><span class="pill warn">High</span> <span class="pill ok">Resolved in rev. 4</span> H3 · Records linked by name instead of id</h3>
+<p>Registrations linked to programs by title (8 orphans after programs were renamed), guardians to children by name, and grades to 5 subjects that didn't exist.</p>
+<p><strong>Fix (rev. 4):</strong> <code>server/links.ts</code> fills in <code>subjectId</code> (grades, teaching assignments, schedule), <code>programId</code> (registrations) and <code>childrenNis</code> (guardians) whenever a row is saved. It accepts the known short names (Nahwu, Tajwid, IPA) and the old program titles. Names stay as a display copy: renaming a santri, subject or program updates every linked row in the same transaction. Grade semesters are normalized. The one-time, repeatable repair <code>npm run db:link</code> (with <code>--dry</code>) was applied to the real DB; a second run reports "nothing to change".</p>
+<p><strong>Verified:</strong> API test (alias → id and canonical name; subject and santri renames cascade). The DB has 0 unlinked registrations, grades and teaching rows.</p>
+</div>
+
+<div class="card finding med" style="border-left-color:var(--ok)">
+<h3><span class="pill warn">Medium</span> <span class="pill ok">Resolved in rev. 4</span> M1 · No feedback for denied pages, missing records and failed loads</h3>
+<ul>
+  <li>A role without permission is redirected to <code>/dashboard</code>, <code>/portal</code> or <code>/student</code> without any message.</li>
+  <li><code>/news/&lt;unknown-id&gt;</code> silently redirects to <code>/news</code>.</li>
+  <li>The 404 page is in English ("Oops! Page not found") and has no site header or footer.</li>
+  <li>Stores expose no loading or error state, so "loading", "empty" and "API down" all look the same. If the API is down, public pages quietly show bundled demo data.</li>
+</ul>
+<p><strong>Fix (rev. 4):</strong> stores report their status (<code>useStoreStatus</code>, <code>useDataHealth</code>). Empty tables say "Memuat data…" while loading, and show an error with "Coba lagi" when a load failed. Every layout shows a banner when data couldn't be loaded, and failed stores retry when the connection returns. Denied pages redirect with a toast. The 404 page is in Indonesian and inside the site layout. Unknown news shows "Berita tidak ditemukan" once the data has loaded, instead of redirecting.</p>
+</div>
+
+<div class="card finding med" style="border-left-color:var(--ok)">
+<h3><span class="pill warn">Medium</span> <span class="pill ok">Resolved in rev. 4</span> M2 · Stale or static content</h3>
+<ul>
+  <li>The semester list in Grades is hardcoded and ends at Genap 2025, so 2026/27 cannot be selected. <b>Fixed:</b> <code>src/lib/semesters.ts</code> builds the list from the data up to the semester after the current one; the default is the latest semester with data.</li>
+  <li>Homepage testimonials cannot be edited from Admin. <b>Fixed:</b> new <code>home-testimonials</code> collection, a "Testimoni" tab in Konten Beranda, public filter "Aktif".</li>
+  <li>An unpaid registration has no "continue payment" link after the form is closed. <b>Fixed:</b> "Lanjutkan pembayaran" on /registration (number + guardian phone), also via <code>?bayar=&lt;no&gt;</code>.</li>
+</ul>
+</div>
+
+<div class="card finding med" style="border-left-color:var(--ok)">
+<h3><span class="pill warn">Medium</span> <span class="pill ok">Resolved in rev. 4</span> M3 · Scale and multi-user behaviour</h3>
+<ul>
+  <li>Every list is loaded whole. Attendance already has 2,403 rows (279 KB) and grows by about one row per student per day. <b>Fixed:</b> daily logs (attendance, teacher attendance) send only the last 400 days (<code>recentDays</code> rule), and all API responses are gzip-compressed.</li>
+  <li>Images are stored inline as data URLs in JSONB, which makes every gallery or news load heavy. <b>Fixed:</b> <code>files</code> table and <code>/api/files</code>. CrudPage images, the logo and report-card templates upload there, and records keep a link.</li>
+  <li>There is no realtime refresh. Two admins editing the same list see each other's changes only after a reload. <b>Fixed:</b> stores on screen re-read quietly every 60 s and on focus, never while a save is pending, and only re-render when something changed. Money fields (pocket and savings balances, savings history) are server-owned, so two screens can't overwrite each other.</li>
+</ul>
+</div>
+
+<div class="card finding med" style="border-left-color:var(--ok)">
+<h3><span class="pill warn">Medium</span> <span class="pill info">New in rev. 3</span> <span class="pill ok">Resolved in rev. 4</span> M4 · Developer tab protected only by a password in the browser</h3>
+<p>Settings › Developer (finance overview and system switches) is unlocked by a password that is written in <code>src/pages/Settings.tsx</code>, so it ships in the JavaScript bundle that any signed-in admin downloads. It gives no real protection, and the password can't be changed without a new build. The data behind it is still protected by the server's permission checks, so this is not a data leak. Fix: drop the password and show the tab by role, with a new permission such as <code>developer.view</code>.</p>
+<p><strong>Fix (rev. 4):</strong> the password gate is gone. The tab, now "Keuangan &amp; Sistem", appears only with <code>settings.manage</code> (super admin). A second copy of the same password guarded Kelola Tutorial and was removed too; that route already requires <code>settings.manage</code>. The password no longer appears anywhere in the code.</p>
+</div>
+
+<div class="card finding low" style="border-left-color:var(--ok)">
+<h3><span class="pill info">Low</span> <span class="pill ok">Resolved in rev. 4</span> L1 · Accessibility &amp; housekeeping</h3>
+<ul>
+  <li><span class="pill ok">Fixed rev. 4</span> CrudPage row-action buttons (the "⋯" icon) and some dialog close buttons have no accessible name. They are now labelled ("Aksi baris", "Tutup"), along with 10 more icon buttons found by a scan.</li>
+  <li><span class="pill ok">Fixed rev. 4</span> Dead code: <code>ManageContact.tsx</code> and unused helpers in <code>mockData.ts</code>. Deleted. The santri portal's bell, which showed a permanent red dot with no page behind it, was removed.</li>
+  <li><span class="pill ok">Fixed rev. 4</span> Numbers stored as strings in a few forms. Number fields save numbers (also on Excel import), Rupiah amounts are whole numbers, and 193 stored values were converted.</li>
+  <li><span class="pill ok">Fixed rev. 2</span> Anonymous visitors requested private collections, such as <code>branches</code>, which returned 401 on every public page load.</li>
+  <li><span class="pill ok">Fixed rev. 2</span> React warning: "<code>fetchPriority</code>" isn't a known prop in React 18.3, so the hero images on the homepage and registration page lost their load priority.</li>
+</ul>
+</div>
+
+<div class="card finding crit" style="border-left-color:var(--ok)">
+<h3><span class="pill bad">Critical</span> <span class="pill ok">Resolved in rev. 8</span> S1 · Payments could be simulated in production</h3>
+<p>The sandbox provider was the default and nothing stopped it in production; <code>/intents/:id/simulate</code> marked any intent paid; the sandbox webhook secret had a development fallback. <strong>Fix:</strong> the env check refuses sandbox in production (unless <code>ALLOW_SANDBOX_IN_PRODUCTION</code> on a staging server) and requires <code>PAYMENT_WEBHOOK_SECRET</code>; simulate needs <code>payments.manage</code> in production; the simulate buttons show only in development or to finance staff.</p>
+</div>
+<div class="card finding crit" style="border-left-color:var(--ok)">
+<h3><span class="pill bad">Critical</span> <span class="pill ok">Resolved in rev. 8</span> S2 · Demo accounts with a shared password</h3>
+<p>The seed gives every demo account the same password. <strong>Fix:</strong> the seed refuses to run in production (unless <code>SEED_ALLOW_PRODUCTION</code>), and the API refuses to start in production while any active demo account still verifies with the default password. Local demo accounts are unchanged.</p>
+</div>
+<div class="card finding high" style="border-left-color:var(--warn)">
+<h3><span class="pill warn">Residual</span> S3 · Accepted or deferred risks (rev. 8)</h3>
+<ul>
+  <li><strong>PSB documents are not stored.</strong> The registration form records <code>uploaded: true</code> but discards the files. Verify documents in person until uploads are stored (use the existing <code>/api/files</code> store).</li>
+  <li><strong>Temporary passwords in the WhatsApp outbox</strong> stay readable to admission staff until marked sent (by design, so a message can be re-sent). Send or clear promptly.</li>
+  <li><strong>Account lockout as denial of service:</strong> someone who knows a login can lock it for 15 minutes by failing from many IPs. Per-IP throttling limits a single source.</li>
+  <li><strong>No HSTS / Content-Security-Policy</strong> headers from the app. Add them at the reverse proxy.</li>
+  <li><strong>Scheduled reminders</strong> (H-3 due, overdue, weekly tahfidz) have templates but no scheduler; WhatsApp/e-mail lines stay "Antre" until a provider is connected. Portal notices are delivered.</li>
+  <li><strong>Staff permission breadth</strong> (e.g. every branch admin sees full guardian contact data) is a role-design decision, left as is.</li>
+</ul>
+</div>
+
+<h2 id="fixed">8. Fixed during the audit</h2>
+<table>
+  <tr><th>#</th><th>Problem</th><th>Fix</th><th>File</th></tr>
+  <tr><td>1</td><td>/registrations crashed ("Cannot read properties of undefined (reading 'bgColor')") when registrations loaded before the status steps.</td><td>Falls back to the default steps while the store is empty.</td><td><code>src/pages/ManageRegistrations.tsx</code></td></tr>
+  <tr><td>2</td><td>After one page crashed, the error screen stayed on every page you navigated to.</td><td>The error boundary resets when the path changes.</td><td><code>src/components/RouteBoundary.tsx</code></td></tr>
+  <tr><td>3</td><td>Visitors could submit registrations already "Lulus Seleksi"/"Lunas" with score 100, and contact messages with any status.</td><td>The server forces <code>publicDefaults</code>. A registration is marked "Lunas" only when the server calculates a fee of 0.</td><td><code>src/lib/collections.ts</code>, <code>server/collections.ts</code>, <code>server/payments/service.ts</code></td></tr>
+  <tr><td>4</td><td>The public footer's contact list was empty: the public filter only knew <code>status</code>, not <code>isActive</code>.</td><td>The filter uses <code>coalesce(status, isActive)</code>.</td><td><code>server/collections.ts</code></td></tr>
+  <tr><td>5</td><td>Santri bills showed "Dibayar: undefined".</td><td>Shows "Lunas" when <code>paidAt</code> is missing.</td><td><code>src/pages/student/StudentBills.tsx</code></td></tr>
+  <tr><td>6</td><td>React warning: a badge (<code>&lt;div&gt;</code>) nested inside a <code>&lt;p&gt;</code> in the Payments gateway panel.</td><td>The wrapper is a <code>&lt;div&gt;</code>.</td><td><code>src/components/payments/GatewayPanel.tsx</code></td></tr>
+  <tr><td>7 <span class="pill info">rev. 2</span></td><td><strong>C1:</strong> backup exported data from the browser cache, mostly empty, and restore could delete rows.</td><td>Server-side export and restore with manifest, checksum, dry-run preview, one transaction, verification, merged history and audit entries. Browser helpers removed.</td><td><code>server/backup.ts</code>, <code>server/app.ts</code>, <code>src/pages/Backup.tsx</code>, <code>src/lib/store.ts</code>, <code>src/data/allStores.ts</code>, <code>docs/BACKUP.md</code></td></tr>
+  <tr><td>8 <span class="pill info">rev. 2</span></td><td>Anonymous visitors requested private collections (401 on every public page).</td><td>Stores skip private collections until someone signs in.</td><td><code>src/lib/store.ts</code>, <code>src/contexts/AuthContext.tsx</code></td></tr>
+  <tr><td>9 <span class="pill info">rev. 2</span></td><td>React 18 dropped <code>fetchPriority</code> on the hero images, with a console warning.</td><td>A <code>fetchPriority()</code> helper passes the lowercase HTML attribute.</td><td><code>src/lib/utils.ts</code>, <code>src/components/home/Hero.tsx</code>, <code>src/components/registration/RegistrationHero.tsx</code></td></tr>
+  <tr><td>10 <span class="pill info">rev. 3</span></td><td><strong>H1:</strong> the savings deposit and pocket top-up in the wali portal only showed a toast.</td><td>New payment purposes <code>savings</code> and <code>pocket_topup</code>. The amount is checked on the server, and the balance is credited once, on confirmation. Shared <code>TopUpDialog</code>, plus a DB migration.</td><td><code>server/payments/service.ts</code>, <code>server/payments/routes.ts</code>, <code>server/db/schema.ts</code>, <code>server/db/migrations/0003_payment_purposes.sql</code>, <code>src/lib/payments/channels.ts</code>, <code>src/lib/payments/client.ts</code>, <code>src/components/payments/PaymentFlow.tsx</code>, <code>src/components/payments/TopUpDialog.tsx</code>, <code>src/pages/portal/PortalSavings.tsx</code>, <code>src/pages/portal/PortalPocketMoney.tsx</code>, <code>docs/payment-gateway.md</code></td></tr>
+  <tr><td>11 <span class="pill info">rev. 3</span></td><td><strong>H1:</strong> the Dashboard charts and Settings › Keuangan showed made-up figures, and their micro-fee and gateway inputs changed nothing.</td><td>Charts computed from bills, finance from the Payments ledger. The real gateway and fee are shown read-only, with a link to Pembayaran.</td><td><code>src/lib/finance.ts</code>, <code>src/pages/Dashboard.tsx</code>, <code>src/pages/Settings.tsx</code>, <code>src/data/schoolData.ts</code></td></tr>
+  <tr><td>12 <span class="pill info">rev. 4</span></td><td><strong>H2:</strong> inventory had no branch.</td><td><code>branchRequired</code> rule, form field, filter, backfill.</td><td><code>src/lib/collections.ts</code>, <code>server/collections.ts</code>, <code>src/pages/Inventory.tsx</code>, <code>src/data/schoolData.ts</code></td></tr>
+  <tr><td>13 <span class="pill info">rev. 4</span></td><td><strong>H3:</strong> records linked by name; orphan programs and subjects.</td><td>Ids derived on save, rename cascade, repair script.</td><td><code>server/links.ts</code>, <code>server/db/link-records.ts</code>, <code>server/collections.ts</code></td></tr>
+  <tr><td>14 <span class="pill info">rev. 4</span></td><td>Mixed semester formats hid the demo santri's 2025/26 grades in Admin › Nilai; the semester list was hardcoded.</td><td>Normalized labels; computed list.</td><td><code>src/lib/semesters.ts</code>, <code>src/pages/Grades.tsx</code></td></tr>
+  <tr><td>15 <span class="pill info">rev. 4</span></td><td><strong>M1:</strong> no loading, error, denied or not-found feedback; English 404 outside the layout.</td><td>Store status, banner and retry, denied toast, Indonesian 404, news not-found.</td><td><code>src/lib/store.ts</code>, <code>src/components/data/DataHealth.tsx</code>, <code>src/components/kit.tsx</code>, <code>src/components/ProtectedRoute.tsx</code>, <code>src/pages/NotFound.tsx</code>, <code>src/pages/NewsDetail.tsx</code>, <code>src/App.tsx</code></td></tr>
+  <tr><td>16 <span class="pill info">rev. 4</span></td><td>News detail redirected away before the article list had loaded (articles that exist only in the DB).</td><td>Waits for the store status.</td><td><code>src/pages/NewsDetail.tsx</code></td></tr>
+  <tr><td>17 <span class="pill info">rev. 4</span></td><td><strong>M2:</strong> testimonials not editable; no continue-payment link.</td><td>Testimonials collection and editor; registration lookup and dialog.</td><td><code>src/data/homeContentData.ts</code>, <code>src/pages/ManageHomeContent.tsx</code>, <code>src/pages/Index.tsx</code>, <code>server/payments/*</code>, <code>src/components/registration/ContinuePayment.tsx</code>, <code>src/pages/Registration.tsx</code>, <code>src/pages/RegistrationForm.tsx</code></td></tr>
+  <tr><td>18 <span class="pill info">rev. 4</span></td><td><strong>M3:</strong> inline images, whole lists, no refresh.</td><td><code>files</code> table and API (migration <code>0004_files</code>), gzip, <code>recentDays</code>, quiet refresh.</td><td><code>server/files.ts</code>, <code>server/app.ts</code>, <code>src/lib/uploads.ts</code>, <code>src/components/CrudPage.tsx</code>, <code>src/pages/Settings.tsx</code>, <code>src/pages/ReportCardSettings.tsx</code>, <code>src/lib/store.ts</code></td></tr>
+  <tr><td>19 <span class="pill info">rev. 4</span></td><td><strong>M4:</strong> Developer tab and Kelola Tutorial gated by a password in the bundle.</td><td>Permission-based; passwords removed.</td><td><code>src/pages/Settings.tsx</code>, <code>src/pages/ManageTutorial.tsx</code></td></tr>
+  <tr><td>20 <span class="pill info">rev. 4</span></td><td>The backup schedule form was saved but never ran; made-up history rows; unlinked destination and e-mail fields.</td><td>Server scheduler (encrypted, retention, history, download); fields removed; fake rows deleted.</td><td><code>server/backup-schedule.ts</code>, <code>server/backup.ts</code>, <code>server/index.ts</code>, <code>server/env.ts</code>, <code>src/pages/Backup.tsx</code>, <code>src/data/complianceData.ts</code>, <code>docs/BACKUP.md</code></td></tr>
+  <tr><td>21 <span class="pill info">rev. 4</span></td><td>Backups didn't include uploaded files.</td><td>Format 3 carries files (base64); restore adds missing ones.</td><td><code>server/backup.ts</code></td></tr>
+  <tr><td>22 <span class="pill info">rev. 4</span></td><td>"Simulasi kasir kantin" checked limits only in the browser.</td><td>Real till on the server with row locks; refusals recorded.</td><td><code>server/pocket.ts</code>, <code>src/pages/PocketMoney.tsx</code></td></tr>
+  <tr><td>33 <span class="pill info">rev. 6</span></td><td>Found in re-test: Terima santri listed a class once per academic year ("X-A" twice), and choosing one selected both, because santri store the class by name.</td><td>Each class name once, from its newest academic year.</td><td><code>src/components/admissions/AcceptStudentDialog.tsx</code></td></tr>
+  <tr><td>34 <span class="pill info">rev. 6</span></td><td>Found in re-test: a guardian was linked by phone alone. In the demo data the registrant's guardian (Hj. Nurul Hidayah) shares a phone with another guardian (Aminah Sari), so the santri was attached to the wrong family with no way to refuse.</td><td>When the phone or e-mail matches, the dialog shows both names and asks: sibling (link) or a different person (new guardian record). The API takes <code>guardian: "link" | "new"</code>.</td><td><code>AcceptStudentDialog.tsx</code>, <code>server/admissions.ts</code>, API test</td></tr>
+  <tr><td>35 <span class="pill info">rev. 6</span></td><td>Found in re-test: at 375 px the VA number wrapped onto two lines, which makes it easy to copy wrongly by hand.</td><td>Kept on one line; the icon is hidden on phones.</td><td><code>src/components/payments/VirtualAccountCard.tsx</code></td></tr>
+  <tr><td>23 <span class="pill info">rev. 4</span></td><td><strong>L1:</strong> unlabelled icon buttons, dead code, numbers as text.</td><td>Labels, deletions, number fields and conversion.</td><td><code>src/components/CrudPage.tsx</code>, <code>src/components/ui/dialog.tsx</code>, <code>src/components/ui/sheet.tsx</code>, <code>src/data/*</code>, <code>src/pages/Bills.tsx</code>, <code>src/pages/Payments.tsx</code></td></tr>
+  <tr><td>24 <span class="pill info">rev. 4</span></td><td>The santri portal bell showed a permanent "unread" dot, with no page behind it.</td><td>Removed.</td><td><code>src/components/StudentLayout.tsx</code></td></tr>
+  <tr><td>25 <span class="pill info">rev. 4</span></td><td>Found in re-test: "Simpan di server" was refused by the CSRF guard (no JSON body).</td><td>Sends a JSON body.</td><td><code>src/pages/Backup.tsx</code></td></tr>
+  <tr><td>26 <span class="pill info">rev. 4</span></td><td>Found in re-test: empty table cells showed "undefined" (subjects created by the repair).</td><td>Missing values render as "-".</td><td><code>src/components/CrudPage.tsx</code></td></tr>
+  <tr><td>27 <span class="pill info">rev. 4</span></td><td>Found in re-test: "spent today" and "rejected today" used the UTC date, so they read 0 from 00:00 to 07:00 WIB.</td><td><code>localDay()</code> helper.</td><td><code>src/lib/dates.ts</code>, <code>src/data/pocketMoneyData.ts</code>, <code>src/pages/PocketMoney.tsx</code>, <code>src/pages/Notifications.tsx</code></td></tr>
+  <tr><td>28 <span class="pill info">rev. 4</span></td><td>Found in re-test: contact messages, registrations, savings entries and slides were dated a day early before 07:00 WIB.</td><td>Use the local <code>today()</code>.</td><td><code>ContactSection.tsx</code>, <code>RegistrationForm.tsx</code>, <code>Savings.tsx</code>, <code>ManageHero.tsx</code>, <code>ManageHomeContent.tsx</code>, <code>homeContentData.ts</code>, <code>AuditLog.tsx</code>, <code>CrudPage.tsx</code></td></tr>
+  <tr><td>29 <span class="pill info">rev. 4</span></td><td>Found in re-test: saving card limits sent the whole account, so a stale balance could undo a till payment or an online top-up.</td><td><code>serverFields</code> rule: the server keeps balances on every save; rows are locked during a sync.</td><td><code>src/lib/collections.ts</code>, <code>server/collections.ts</code></td></tr>
+  <tr><td>30 <span class="pill info">rev. 4</span></td><td>Found in re-test: an admin savings withdrawal saved a stale copy of the account and could erase an online deposit that arrived meanwhile.</td><td>Withdrawal runs on the server (<code>POST /api/savings/withdraw</code>); balance and history are server-owned.</td><td><code>server/pocket.ts</code>, <code>src/pages/Savings.tsx</code></td></tr>
+  <tr><td>32 <span class="pill info">rev. 5</span></td><td>Found in re-test: choosing a section from the mobile menu closed the menu but did not scroll. The menu's closing animation cancelled the smooth scroll started in the same frame.</td><td>The scroll starts just after the menu begins to close.</td><td><code>src/components/PublicNavbar.tsx</code></td></tr>
+  <tr><td>31 <span class="pill info">rev. 4</span></td><td>Found in re-test: the cash top-up computed the new balance in the browser.</td><td><code>POST /api/pocket/topup</code>.</td><td><code>server/pocket.ts</code>, <code>src/pages/PocketMoney.tsx</code></td></tr>
+  <tr><td>36 <span class="pill info">rev. 7</span></td><td>Navbar highlight sometimes appeared from the top or bottom instead of sliding between links: the shared-layout animation lost its previous position when the list re-rendered or a section was skipped.</td><td>One indicator measured from the active link and animated by x/width; it follows resizes.</td><td><code>src/components/PublicNavbar.tsx</code></td></tr>
+  <tr><td>37 <span class="pill info">rev. 7</span></td><td>Found in re-test: after a click the highlight waited for the smooth scroll to start, and passed over each section in between.</td><td>The clicked target is held until the scroll settles, and the highlight moves on click.</td><td><code>src/components/PublicNavbar.tsx</code></td></tr>
+  <tr><td>38 <span class="pill info">rev. 7</span></td><td>Found in re-test: arriving on <code>/#kontak</code> from another page briefly highlighted the previous section.</td><td>The hash target is chosen before the first paint.</td><td><code>src/components/PublicNavbar.tsx</code></td></tr>
+  <tr><td>39 <span class="pill info">rev. 8</span></td><td><strong>S1:</strong> sandbox payments and payment simulation possible in production.</td><td>Env refusal, gated simulate route and buttons, no dev webhook secret in production.</td><td><code>server/env.ts</code>, <code>server/payments/*</code>, <code>PaymentFlow.tsx</code></td></tr>
+  <tr><td>40 <span class="pill info">rev. 8</span></td><td><strong>S2:</strong> seeded demo accounts with the shared password could reach production.</td><td>Seed guard; startup refusal while a demo account keeps the default password.</td><td><code>server/db/seed.ts</code>, <code>server/db/demo.ts</code>, <code>server/index.ts</code></td></tr>
+  <tr><td>41 <span class="pill info">rev. 8</span></td><td>Santri accounts got guardian rights (chat, pocket limits, leave requests).</td><td><code>guardianOnly</code> family rules.</td><td><code>src/lib/collections.ts</code></td></tr>
+  <tr><td>42 <span class="pill info">rev. 8</span></td><td>Family writes accepted any field: approved leaves, changed statuses.</td><td>Per-collection field and value whitelists; create defaults set by the server.</td><td><code>src/lib/collections.ts</code>, <code>server/collections.ts</code></td></tr>
+  <tr><td>43 <span class="pill info">rev. 8</span></td><td>Chat: a wali could post as the musyrif, or into another family's thread by sending their own NIS.</td><td>Author and sender stamped by the server; the NIS always comes from the thread.</td><td><code>server/collections.ts</code></td></tr>
+  <tr><td>44 <span class="pill info">rev. 8</span></td><td>Temporary passwords did not block data access in collections and payments.</td><td>403 <code>password_change_required</code>.</td><td><code>server/collections.ts</code>, <code>server/payments/routes.ts</code></td></tr>
+  <tr><td>45 <span class="pill info">rev. 8</span></td><td>Login lockout counter could be raced; locked accounts answered faster; distinct messages.</td><td>Atomic counter, dummy hash, uniform 401, per-IP throttle.</td><td><code>server/auth.ts</code>, <code>server/app.ts</code>, <code>server/net.ts</code></td></tr>
+  <tr><td>46 <span class="pill info">rev. 8</span></td><td>Savings and pocket balances could race when two payments settled together.</td><td>Row lock (<code>FOR UPDATE</code>) during settlement.</td><td><code>server/payments/service.ts</code></td></tr>
+  <tr><td>47 <span class="pill info">rev. 8</span></td><td>Client IP read from a spoofable header; guessable registration ids; unbounded limiter maps; anonymous bodies parsed before size checks.</td><td><code>clientIp</code> with <code>TRUST_PROXY</code>, random ids, bounded <code>RateLimiter</code>, early checks.</td><td><code>server/net.ts</code>, <code>server/collections.ts</code>, <code>RegistrationForm.tsx</code></td></tr>
+  <tr><td>48 <span class="pill info">rev. 8</span></td><td>A family or staff row's branch came from the browser.</td><td>Branch taken from the santri's record and written into the row.</td><td><code>server/collections.ts</code></td></tr>
+  <tr><td>49 <span class="pill info">rev. 8</span></td><td>Audit log actor, role and time could be forged.</td><td>Stamped by the server.</td><td><code>server/collections.ts</code></td></tr>
+  <tr><td>50 <span class="pill info">rev. 8</span></td><td>Server-owned fields (balances, ledgers) accepted on create.</td><td>Zeroed or stripped.</td><td><code>server/collections.ts</code></td></tr>
+  <tr><td>51 <span class="pill info">rev. 8</span></td><td>Passwords set by an admin for someone else were permanent.</td><td>Marked temporary.</td><td><code>server/tables.ts</code></td></tr>
+  <tr><td>52 <span class="pill info">rev. 8</span></td><td>A username could equal another account's e-mail, making logins ambiguous.</td><td>409 on clash.</td><td><code>server/tables.ts</code></td></tr>
+  <tr><td>53 <span class="pill info">rev. 8</span></td><td>A non-numeric NIS prefix produced broken NIS numbers.</td><td>400.</td><td><code>server/admissions.ts</code></td></tr>
+  <tr><td>54 <span class="pill info">rev. 8</span></td><td>Fixed-VA allocation stopped at a zero-total bill.</td><td>Skips it.</td><td><code>server/payments/fixed-va.ts</code></td></tr>
+  <tr><td>55 <span class="pill info">rev. 8</span></td><td>Sandbox VA digits used <code>/D/g</code> instead of <code>/\D/g</code>.</td><td>Fixed regex.</td><td><code>server/payments/providers/sandbox.ts</code></td></tr>
+  <tr><td>56 <span class="pill info">rev. 8</span></td><td>Backup advisory lock and unlock could run on different pooled connections.</td><td>One client for both.</td><td><code>server/backup-schedule.ts</code></td></tr>
+  <tr><td>57 <span class="pill info">rev. 8</span></td><td>Session cookie not marked Secure on an HTTPS staging origin.</td><td>Secure when production or https origin.</td><td><code>server/auth.ts</code></td></tr>
+  <tr><td>58 <span class="pill info">rev. 8</span></td><td>A "paid" webhook without an amount was settled.</td><td>Held for review.</td><td><code>server/payments/service.ts</code></td></tr>
+  <tr><td>59 <span class="pill info">rev. 8</span></td><td>Chat: new wali threads were assigned to a hard-coded "Ustadz Hamid".</td><td>Assigned to "Musyrif asrama"; the first musyrif to reply takes the thread.</td><td><code>PortalMessages.tsx</code>, <code>ChatPanel.tsx</code></td></tr>
+  <tr><td>60 <span class="pill info">rev. 8</span></td><td>Chat: a closed thread stayed "Selesai" after a new message.</td><td>Reopens.</td><td><code>ChatPanel.tsx</code></td></tr>
+  <tr><td>61 <span class="pill info">rev. 8</span></td><td>Guardian login accepted only an e-mail, but admissions can create phone or <code>w&lt;NIS&gt;</code> logins.</td><td>Field accepts e-mail, phone or username.</td><td><code>src/pages/Login.tsx</code></td></tr>
+  <tr><td>62 <span class="pill info">rev. 8</span></td><td>Automatic guardian notifications were never generated, while Leave, Clinic, Discipline, Attendance and Bills said they were sent.</td><td><code>POST /api/notify</code> (permission and branch checked, once per ref) writes the portal notice and queued delivery lines; payments notify from the server; toasts say what really happens.</td><td><code>server/notify.ts</code>, <code>src/lib/notify.ts</code>, five pages</td></tr>
+  <tr><td>63 <span class="pill info">rev. 8</span></td><td>Grades "Bagikan" said "Link rapor disalin" but copies a text summary.</td><td>"Ringkasan rapor disalin".</td><td><code>src/pages/Grades.tsx</code></td></tr>
+  <tr><td>64 <span class="pill info">rev. 8</span></td><td>Tutorials described older behaviour (no PSB, VA, chat, Developer).</td><td>Rewritten from the current system.</td><td><code>src/data/tutorialData.ts</code></td></tr>
+</table>
+<p>Two API tests cover fixes 3 and 4, four more cover fix 7, two cover fix 10, and three unit tests cover fix 11. Rev. 4 adds 16 API tests and 3 unit tests covering fixes 12–31. Rev. 6 adds an API test for fix #34. Rev. 7 adds an API test for the VA backfill and one for developer accounts. The full check passes: types, lint, 146 tests (rev. 7) and the production build. Audit probes were removed from the DB. The backup test intentionally left its own <code>backup_runs</code> and <code>audit_log</code> entries, as an honest record.</p>
+
+<h2 id="ux">9. UX, accessibility &amp; responsive</h2>
+<table>
+  <tr><th>Check</th><th>Result</th></tr>
+  <tr><td>Console errors / failed requests across all roles</td><td><span class="pill ok">0 remaining</span>. Rev. 2 also removed the anonymous 401s and the hero warning. The only remaining 401 is <code>/api/auth/me</code> for visitors, which is how the app checks for a session.</td></tr>
+  <tr><td>"undefined", "NaN" or "[object Object]" in visible text</td><td><span class="pill ok">0 remaining</span></td></tr>
+  <tr><td>Horizontal overflow at 375 px (all 72 routes)</td><td><span class="pill ok">0 pages</span></td></tr>
+  <tr><td>Delete confirmation on CRUD pages</td><td><span class="pill ok">Present</span></td></tr>
+  <tr><td>CRUD persistence through the UI (Inventory: create, edit, delete)</td><td><span class="pill ok">Persists to the DB</span></td></tr>
+  <tr><td>Loading / error / empty states</td><td><span class="pill ok">Distinguished</span> (rev. 4)</td></tr>
+  <tr><td>Denied page / unknown record feedback</td><td><span class="pill ok">Toast and "tidak ditemukan" pages</span> (rev. 4)</td></tr>
+  <tr><td>Icon-only buttons with accessible names</td><td><span class="pill ok">All found by the scan are labelled</span> (rev. 4)</td></tr>
+  <tr><td>Language consistency</td><td><span class="pill ok">404 in Indonesian</span> (rev. 4)</td></tr>
+  <tr><td>Public navbar: where am I</td><td><span class="pill ok">Active link follows the section on screen and the current page</span> (rev. 5). The current link carries <code>aria-current</code>: "location" for a homepage section, "page" for a page.</td></tr>
+  <tr><td>Public navbar: responsive</td><td><span class="pill ok">8 links fit at 1024 px</span>. Below that they move into the menu: one column on phones, two from 640 px. No horizontal overflow at 375, 768 or 1024 px (rev. 5).</td></tr>
+  <tr><td>Section jumps under the sticky navbar</td><td><span class="pill ok">Headings land just below the bar</span> (<code>scroll-padding-top</code>); no smooth scrolling for reduced motion (rev. 5).</td></tr>
+  <tr><td>Register buttons when registration is closed</td><td><span class="pill ok">Hidden</span>, with a notice saying why and when (rev. 6). Hero, program dialog and admission section follow the same rule.</td></tr>
+  <tr><td>Acceptance: one dialog, no duplicates</td><td><span class="pill ok">Everything created once</span>; the dialog lists what will be made before the click and refuses twins or a second acceptance (rev. 6)</td></tr>
+  <tr><td>Temporary passwords</td><td><span class="pill ok">Changed at first sign-in</span>; removed from the server once the message is marked sent; no 0/O or 1/l/I (rev. 6)</td></tr>
+  <tr><td>Navbar highlight</td><td><span class="pill ok">Slides from the current link to the next</span>, never from above or below; moves on click (rev. 7)</td></tr>
+  <tr><td>Dashboard: shortcuts and money at a glance</td><td><span class="pill ok">Quick actions by permission; monthly report</span> with a comparison to the previous month and links to the bills behind it (rev. 7)</td></tr>
+  <tr><td>Finding related records</td><td><span class="pill ok">Detail button on each row</span>; santri ↔ wali ↔ VA ↔ bills ↔ savings linked both ways; WhatsApp and phone buttons (rev. 7)</td></tr>
+  <tr><td>Masked personal data</td><td><span class="pill info">Removed at the owner's request</span> (rev. 7). Phone numbers, e-mails and NIKs are shown in full to every staff role that may open the page. Access to those pages is still limited by role.</td></tr>
+  <tr><td>Student data at a glance</td><td><span class="pill ok">Group cards</span> by class, dorm (with capacity), program and tier; a card filters the table (rev. 6)</td></tr>
+</table>
+
+<h2 id="roadmap">10. Recommended roadmap</h2>
+<p>Every item of the earlier roadmap is done (rev. 2–4). What remains is setup for going live, not defects in the app:</p>
+<div class="scroll"><table>
+  <tr><th>Item</th><th>Why</th><th>Where</th></tr>
+  <tr><td>Connect a real payment gateway (Xendit), including fixed virtual accounts</td><td>Payments and VAs run on the sandbox (nothing is charged). Add <code>createFixedVa</code> to the Xendit adapter and route its VA callback to <code>applyFixedVaPayment</code>.</td><td><code>docs/payment-gateway.md</code>, <code>server/payments/fixed-va.ts</code></td></tr>
+  <tr><td>Set <code>BACKUP_ENCRYPTION_KEY</code> on the server, keep a copy off-site, and sync <code>BACKUP_DIR</code> off the server</td><td>Until copied, the daily backup lives on the same machine as the database</td><td><code>docs/BACKUP.md</code></td></tr>
+  <tr><td>Enable the GitHub <code>pg_dump</code> workflow</td><td>Full disaster-recovery copy, including accounts</td><td><code>docs/BACKUP.md</code></td></tr>
+  <tr><td>Monthly restore test</td><td>A backup that has never been restored is not a backup</td><td><code>docs/BACKUP.md</code></td></tr>
+  <tr><td>E-mail / WhatsApp delivery service</td><td>Failure alerts and notifications are recorded but not sent. Admission messages are sent by hand from the outbox. A provider (e.g. Fonnte, Qontak, Meta Cloud API) plugs into <code>whatsappSender()</code>; sent messages are stored without passwords.</td><td><code>server/whatsapp.ts</code></td></tr>
+  <tr><td>One wali login for several children</td><td>The portal shows one santri per login, so a sibling's guardian gets a second login (<code>w&lt;NIS&gt;</code>). A child switcher in the portal would let one login cover all children.</td><td><code>src/hooks/use-child</code>, <code>server/auth.ts</code></td></tr>
+  <tr><td>Decide on personal-data exposure</td><td>Masking was removed in rev. 7, so every staff role that opens Wali, Alumni or Pengunjung sees phone numbers and NIKs in full, and viewing them is no longer audited. If PDP rules apply, consider limiting those pages to fewer roles.</td><td><code>src/pages/Visitors.tsx</code>, <code>src/types/auth.ts</code></td></tr>
+  <tr><td>Change or disable every demo account before going live</td><td>Since rev. 8 the API refuses to start in production while one keeps the seed password</td><td>Pengguna (as Developer)</td></tr>
+  <tr><td>Production settings</td><td><code>NODE_ENV=production</code>, https <code>APP_ORIGIN</code>, <code>TRUST_PROXY</code> behind a proxy, HSTS/CSP at the proxy</td><td><code>.env.example</code>, manual §10</td></tr>
+  <tr><td>Store PSB documents</td><td>The form discards uploaded files (S3)</td><td><code>RegistrationForm.tsx</code>, <code>/api/files</code></td></tr>
+  <tr><td>Scheduler for reminders</td><td>H-3 due, overdue and weekly tahfidz templates exist but nothing sends them</td><td><code>server/notify.ts</code></td></tr>
+  <tr><td>Send or clear the outbox promptly</td><td>Unsent messages hold temporary passwords and are included in backups until marked sent</td><td>Kotak keluar</td></tr>
+</table></div>
+
+<h2 id="retest">11. Re-test results</h2>
+<h3>Rev. 2 (6 Dec 2026): backup and full system</h3>
+<p>After the backup fix, the whole system was re-tested on the real local database, not only the changed feature.</p>
+<div class="scroll"><table>
+  <tr><th>Test</th><th>How</th><th>Result</th></tr>
+  <tr><td>Static checks</td><td><code>npm run check</code> (types for app, node and server; ESLint with 0 warnings; Vitest) and <code>npm run build</code></td><td><span class="pill ok">Pass</span> 109/109 tests</td></tr>
+  <tr><td>Backup API</td><td>4 integration tests: access by role, export completeness, exact restore with history kept, refusal of tampered, old and foreign files</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Backup export (UI, real DB)</td><td>Clicked "Backup sekarang" as super admin and inspected the downloaded file</td><td><span class="pill ok">Pass</span> 3,793 rows, 73 modules, 12 branches, 1.3 MB (rev. 1: 43 KB, 45 empty modules). Students 31, grades 245, bills 20, attendance 2,403, inventory 14, registrations 12.</td></tr>
+  <tr><td>Restore preview (UI)</td><td>Added a probe inventory item, then chose the file</td><td><span class="pill ok">Pass</span> The dialog showed "inventory 15 → 14", with checksum and manifest confirmed</td></tr>
+  <tr><td>Restore (UI, real DB)</td><td>Took a full table copy first, restored, then compared row by row in SQL</td><td><span class="pill ok">Pass</span> 0 differences in data, scope, position and author. Timestamps equal at millisecond precision. 0 history rows lost. Probe removed, restore entry in the audit log.</td></tr>
+  <tr><td>Bad files (UI)</td><td>Tampered checksum, old v1 browser backup</td><td><span class="pill ok">Pass</span> Clear Indonesian error, no dialog, no data changed</td></tr>
+  <tr><td>Backup access (real DB)</td><td>Anonymous, branch admin, treasurer, academic staff, musyrif, wali, santri</td><td><span class="pill ok">Pass</span> 401 for anonymous, 403 for the rest</td></tr>
+  <tr><td>Regression crawl</td><td>All 41 admin routes as super admin, 9 public and login routes anonymously, 14 wali routes, 8 santri routes</td><td><span class="pill ok">Pass</span> 0 error screens, 0 "undefined"/"NaN", 0 unexpected redirects</td></tr>
+  <tr><td>Public data while signed out</td><td>Listed every API request on the homepage</td><td><span class="pill ok">Pass</span> 23 public collections return 200. The footer contacts and socials render.</td></tr>
+  <tr><td>Console</td><td>Errors after the fixes</td><td><span class="pill ok">Pass</span> No warnings left. The 401, 403 and 422 entries came from the deliberate access probes.</td></tr>
+</table></div>
+<h3>Rev. 3 (7 Dec 2026): H1</h3>
+<div class="scroll"><table>
+  <tr><th>Test</th><th>How</th><th>Result</th></tr>
+  <tr><td>Static checks</td><td><code>npm run check</code> and <code>npm run build</code></td><td><span class="pill ok">Pass</span> 114/114 tests</td></tr>
+  <tr><td>Payment API</td><td>2 integration tests: who may pay (anonymous 403; treasurer and other NIS 404); amount limits and a missing amount (422); no account (409); credit only after confirmation; repeated "paid" notification; manual transfer credited only after treasurer approval</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Aggregates</td><td>3 unit tests for <code>billsByPeriod</code>, <code>billStatusCounts</code>, <code>ledgerByMonth</code></td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Savings deposit (UI, real DB)</td><td>Wali: Setor Tabungan → Rp 100.000 → BCA VA → sandbox "Bayar berhasil"</td><td><span class="pill ok">Pass</span> Rp 1.200.000 → Rp 1.300.000, history entry "Setoran online via VA BCA (TAB-…)", ledger row Sukses</td></tr>
+  <tr><td>Pocket top-up (UI, real DB)</td><td>Wali: Top up → Rp 50.000 → manual transfer → "Saya sudah transfer"; treasurer approves</td><td><span class="pill ok">Pass</span> Stayed Rp 70.000 during review, then Rp 120.000; "Top up online · Transfer" listed; the open page refreshed on its own</td></tr>
+  <tr><td>Dashboard (UI, real DB)</td><td>Super admin, all branches; chart values compared with an SQL count of bills</td><td><span class="pill ok">Pass</span> Periods Jan–Apr 2026; 10 Lunas, 7 Belum Bayar, 3 Terlambat, matching the DB</td></tr>
+  <tr><td>Settings › Keuangan (UI, real DB)</td><td>Opened the Developer tab and compared with the ledger</td><td><span class="pill ok">Pass</span> 17 ledger rows, monthly totals per month, gateway "Sandbox (simulasi)" and the real fee formula</td></tr>
+  <tr><td>Pages that read the ledger</td><td>/payments, /savings, /pocket-money, /bills, /dashboard</td><td><span class="pill ok">Pass</span> No error screens or console errors</td></tr>
+  <tr><td>Clean-up</td><td>Test payments, ledger rows, events and credits removed in one transaction</td><td><span class="pill ok">Done</span> Savings Rp 1.200.000 (8 entries), pocket Rp 70.000, 15 ledger rows: as before the test</td></tr>
+</table></div>
+<p>Not re-run in rev. 3: the full 72-route crawl. The change touched only the pages listed above, and each was checked.</p>
+<p>Everything still open after rev. 3 was closed in rev. 4 (below).</p>
+<h3>Rev. 4 (7 Dec 2026): every open finding, full re-test</h3>
+<div class="scroll"><table>
+  <tr><th>Test</th><th>How</th><th>Result</th></tr>
+  <tr><td>Static checks</td><td><code>npm run check</code> and <code>npm run build</code></td><td><span class="pill ok">Pass</span> 130/130 tests</td></tr>
+  <tr><td>API (16 new)</td><td>Inventory branch rule; subject alias, semester and rename cascade; testimonials public filter; 400-day window; registration lookup; file upload, type sniffing and roles; canteen till limits and branches; cash top-up and stale-save protection; savings withdrawal with a concurrent deposit; backup files round-trip; scheduler once a day, encrypted on disk, download and dry-run restore; failure without a key</td><td><span class="pill ok">Pass</span> 51/51 API tests</td></tr>
+  <tr><td>Data repair (real DB)</td><td><code>npm run db:link</code> after a safety copy; second run; SQL counts</td><td><span class="pill ok">Pass</span> 14 inventory items, 5 subjects created, 304 subject rows, 12 registrations, 15 guardians, 14 NIS, 125 semesters, 193 numbers. Second run: "nothing to change"; 0 unlinked rows. Safety copy dropped after checking.</td></tr>
+  <tr><td>Regression crawl</td><td>All 41 admin routes, the public pages and the 404 as super admin; 14 wali routes; 8 santri routes</td><td><span class="pill ok">Pass</span> 0 error screens, 0 console errors, 0 unexpected redirects. One "undefined" was found and fixed (#26).</td></tr>
+  <tr><td>Denied page</td><td>Wali opens <code>/dashboard</code></td><td><span class="pill ok">Pass</span> Back to <code>/portal</code> with the toast</td></tr>
+  <tr><td>Not found</td><td><code>/news/tidak-ada-123</code>, <code>/halaman-acak</code></td><td><span class="pill ok">Pass</span> "Berita tidak ditemukan"; Indonesian 404 inside the site layout</td></tr>
+  <tr><td>Testimonials, continue payment</td><td>Homepage as a visitor; <code>/registration?bayar=PSB-2026-0001</code></td><td><span class="pill ok">Pass</span> Active testimonials from the DB; the dialog opens with the number filled in</td></tr>
+  <tr><td>Image upload (UI)</td><td>Admin › Galeri › Tambah, file chosen</td><td><span class="pill ok">Pass</span> Preview from <code>/api/files/&lt;id&gt;</code> (200). Dialog cancelled and the test file deleted.</td></tr>
+  <tr><td>Backup (UI, real DB)</td><td>Scheduler after a restart; "Simpan di server"; download</td><td><span class="pill ok">Pass</span> Automatic run at 02:22 WIB (3,804 rows, encrypted, 98 KB); manual stored run; the download returned format 3 JSON. Fix #25 was found first.</td></tr>
+  <tr><td>Canteen till (UI, real DB)</td><td>Rp 5.000, then Rp 16.000, on a card with a Rp 15.000 per-transaction limit</td><td><span class="pill ok">Pass</span> The first was accepted (saldo Rp 190.000); the second was refused and recorded. Both removed and the balance restored.</td></tr>
+  <tr><td>Quiet refresh</td><td>Changed the balance in the DB, then focused the window</td><td><span class="pill ok">Pass</span> Rp 190.000 → Rp 195.000 on screen without a reload</td></tr>
+  <tr><td>Savings withdrawal (UI, real DB)</td><td>Rp 10.000 from the demo santri</td><td><span class="pill ok">Pass</span> Saldo Rp 1.190.000 from the server. The row was restored to Rp 1.200.000 (8 entries) and the test audit entry removed.</td></tr>
+</table></div>
+<p>Kept on purpose: the two real backups in <code>backups/</code>, with their history and audit entries (one automatic, one "Simpan di server"). Not re-run in rev. 4: the 375 px overflow sweep (layouts were not changed) and the crawl for the other five staff roles (route guards were not changed).</p>
+
+<h3>Rev. 5 (7 Dec 2026): public navbar and footer</h3>
+<div class="scroll"><table>
+  <tr><th>Test</th><th>How</th><th>Result</th></tr>
+  <tr><td>Static checks</td><td><code>npm run check</code> and <code>npm run build</code></td><td><span class="pill ok">Pass</span> 130/130 tests; types, lint and build clean</td></tr>
+  <tr><td>Section tracking</td><td>Homepage as a visitor; scrolled to each section, to the very bottom and back to the top</td><td><span class="pill ok">Pass</span> Beranda → Tentang → Program → Galeri → Berita → Kontak, then Beranda again. The facilities section counts as Program, and testimonials and the CTA count as Berita.</td></tr>
+  <tr><td>Desktop clicks (1024 px)</td><td>Galeri on the homepage; Pendaftaran; then Berita from <code>/registration</code>; Tutorial</td><td><span class="pill ok">Pass</span> Glides to <code>/#gallery</code>, with the heading just under the bar (64 px). Opens <code>/registration</code> at the top. Berita returns to <code>/#news</code>. Each time the right link is highlighted. All 8 links fit beside the logo and "Portal Masuk".</td></tr>
+  <tr><td>Other pages</td><td><code>/registration/form</code>, <code>/news</code>, <code>/tutorial</code></td><td><span class="pill ok">Pass</span> Pendaftaran, Berita and Tutorial are highlighted</td></tr>
+  <tr><td>Mobile menu (375 px)</td><td>Opened <code>/#programs</code>; chose Berita, Tentang, Kontak, Galeri and Beranda from the menu</td><td><span class="pill ok">Pass</span> after fix #32. Program is marked on open. Each choice closes the menu, scrolls to its section and highlights it. No horizontal overflow.</td></tr>
+  <tr><td>Tablet (768 px)</td><td>Menu and footer</td><td><span class="pill ok">Pass</span> Two-column menu; no overflow</td></tr>
+  <tr><td>Footer</td><td>Bottom row and menu</td><td><span class="pill ok">Pass</span> The bottom row shows only © and "Login Administrator". The "Media Sosial" column still lists the 3 active accounts. The menu links to the homepage sections, Pendaftaran, Tutorial and Kebijakan Privasi.</td></tr>
+  <tr><td>Console</td><td>Every page above</td><td><span class="pill ok">Pass</span> Only the expected visitor 401 from <code>/api/auth/me</code></td></tr>
+</table></div>
+<p>Not checked in the browser in rev. 5: the footer preview in Admin › Pengaturan. Its markup change is covered by types and lint only. No data was written, so there is nothing to clean up.</p>
+
+<h3>Rev. 6 (7 Dec 2026): admission workflow, VAs, tiers</h3>
+<div class="scroll"><table>
+  <tr><th>Test</th><th>How</th><th>Result</th></tr>
+  <tr><td>Static checks</td><td><code>npm run check</code> and <code>npm run build</code></td><td><span class="pill ok">Pass</span> 142/142 tests; types, lint and build clean</td></tr>
+  <tr><td>API (7 new)</td><td>Accept once and refuse twins; sibling linking with a second login; "new guardian" choice; temporary password blocks everything until changed; redaction and resend; permissions and server-only collections; VA allocation, credit and idempotency</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Unit (5 new)</td><td>Tier lookup, next class, graduation, continuing into another tier, unknown levels</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Live notice (real DB)</td><td>Closed Tahfidz in the DB, then restored it and focused the window</td><td><span class="pill ok">Pass</span> "Pendaftaran ditutup" with no buttons, then "Dibuka · tutup 15 Januari 2027" without a reload. An upcoming program shows its opening date and no buttons.</td></tr>
+  <tr><td>Accept (UI, real DB)</td><td>Super admin accepted PSB-2026-0002 into X-A, Asrama 1 - K.02</td><td><span class="pill ok">Pass</span> after fix #33. NIS 20260001, santri and wali logins, VA BSI 9347000020260001, message queued; the row shows "NIS 20260001". The guardian-match choice (fix #34) was checked after the clean-up without accepting.</td></tr>
+  <tr><td>Outbox (UI)</td><td>Marked the message sent; opened Kotak keluar and Pengaturan penerimaan</td><td><span class="pill ok">Pass</span> Stored body shows "•••••••• (sudah dikirim)" and no password; the outbox lists it as Terkirim with "Kata sandi baru &amp; kirim ulang"</td></tr>
+  <tr><td>First sign-in (UI)</td><td>Signed in as the new wali with the temporary password</td><td><span class="pill ok">Pass</span> "Buat kata sandi Anda" covered the portal; after the change, Tagihan showed the VA card. Fix #35 at 375 px.</td></tr>
+  <tr><td>Students, tiers, year-end (UI)</td><td>/students group tabs and a dorm card; /classes Jenjang &amp; tingkat with a duplicate level; /academic-year</td><td><span class="pill ok">Pass</span> The card filtered the table to its 3 santri; the duplicate level was refused with a message; promotion read "VII→VIII→IX→Alumni · X→XI→XII→Alumni" from the tiers</td></tr>
+  <tr><td>Console</td><td>Every page above</td><td><span class="pill ok">Pass</span> No errors from the new code. Earlier 502s came from an API restart during development, and one stale-module screen came from Vite re-bundling a new dependency (dev only; fixed by restarting the dev server).</td></tr>
+  <tr><td>Clean-up</td><td>Removed the test santri, both logins and their sessions, the VA, the outbox message and the audit entry; removed the acceptance stamp; restored guardian WL002's children</td><td><span class="pill ok">Done</span> 0 rows mention NIS 20260001; PSB-2026-0002 is back to "Lulus Seleksi" without acceptance</td></tr>
+</table></div>
+<p>Not checked in the browser in rev. 6: the VA simulator (covered by the API test) and acceptance by a branch admin (covered by the API test). The 72-route crawl was not re-run; the pages changed in this revision were each opened.</p>
+
+<h3>Rev. 7 (8 Dec 2026): Developer role, dashboard, related data, navbar</h3>
+<div class="scroll"><table>
+  <tr><th>Test</th><th>How</th><th>Result</th></tr>
+  <tr><td>Static checks</td><td><code>npm run check</code> and <code>npm run build</code></td><td><span class="pill ok">Pass</span> 146/146 tests; types, lint and build clean</td></tr>
+  <tr><td>API (2 new)</td><td>VA backfill (active santri only, once, refused without <code>payments.manage</code>); developer accounts hidden from and refused to a super admin, allowed to a developer; maintenance writes need <code>developer.access</code></td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Unit (2 new)</td><td>Monthly report and percentage change</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Navbar (browser)</td><td>Clicked Beranda → Kontak and other jumps; arrived on <code>/#kontak</code> from another page; resized</td><td><span class="pill ok">Pass</span> The highlight's top edge stays constant (no vertical jump) and only the start and end links become active. Frame-by-frame smoothness could not be measured because the hidden preview pane throttles animation.</td></tr>
+  <tr><td>Developer (browser, real DB)</td><td>Signed in as developer@pesantren.id</td><td><span class="pill ok">Pass</span> Developer menu shows Panel Developer and Kelola Tutorial; /developer shows the Keuangan and Sistem tabs; Payments shows micro-fee</td></tr>
+  <tr><td>Super admin (browser, real DB)</td><td>Signed in as superadmin@pesantren.id</td><td><span class="pill ok">Pass</span> No Developer menu; /developer redirects with a toast; users list has no developer; maintenance write 403; Payments shows "Rata-rata transaksi" and no micro-fee column</td></tr>
+  <tr><td>Details and links (browser)</td><td><code>/guardians?detail=WL001</code> → Data santri → Data wali; alumni Detail</td><td><span class="pill ok">Pass</span> Full phone and e-mail; the guardian's child with VA status and unpaid bills; links reach the santri and back; WhatsApp and phone links; no masked text on any page</td></tr>
+  <tr><td>Buat VA (browser, real DB)</td><td>"Buat VA (27)" on /students</td><td><span class="pill ok">Pass</span> Toast "Virtual account dibuat untuk 27 santri"; the column shows e.g. BSI 9347000002024001; the button disappears</td></tr>
+  <tr><td>Dashboard (browser)</td><td>Super admin, December 2026</td><td><span class="pill ok">Pass</span> Quick actions shown; empty month explains itself and links to the latest month with data</td></tr>
+  <tr><td>Clean-up</td><td>Removed the 27 VAs and the backfill audit entry; signed out</td><td><span class="pill ok">Done</span> 0 VAs, as before the test. The demo developer account stays (it is in the seed).</td></tr>
+</table></div>
+<p>Not checked in the browser in rev. 7: the Panel Developer's system save (maintenance on/off) was not switched, to avoid taking the site down; it is covered by the API test. The 73-route crawl was not re-run; each changed page was opened.</p>
+
+<h3>Rev. 8 (10 Dec 2026): security review, notifications, chat, tutorials</h3>
+<div class="scroll"><table>
+  <tr><th>Test</th><th>How</th><th>Result</th></tr>
+  <tr><td>Static checks</td><td><code>npm run check</code> and <code>npm run build</code></td><td><span class="pill ok">Pass</span> 153/153 tests; types, lint (0 warnings) and build clean</td></tr>
+  <tr><td>API (7 new)</td><td>Santri vs. guardian scope; forged leave and chat; cross-family chat; temporary password; branch from the santri; audit stamping and new-account balance; notify permissions, branch and idempotency</td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Unit (1 new)</td><td><code>RateLimiter</code></td><td><span class="pill ok">Pass</span></td></tr>
+  <tr><td>Forged writes (browser, real DB)</td><td>As wali: new thread with musyrif "Ustadz Palsu" and status Selesai; message as musyrif; leave sent as "Disetujui"</td><td><span class="pill ok">Pass</span> Stored as "Musyrif asrama"/Terbuka, from wali with the wali's name, leave "Menunggu"</td></tr>
+  <tr><td>Chat flow (browser, real DB)</td><td>Wali starts a topic and sends from Pesan Musyrif; musyrif opens Pesan Wali and replies</td><td><span class="pill ok">Pass</span> Thread visible to the musyrif (found and fixed: new family rows lacked the <code>branch</code> field that staff pages filter on); first reply assigns it to the musyrif; wali sees the reply</td></tr>
+  <tr><td>Leave + notification (browser, real DB)</td><td>Wali files a leave; musyrif approves it on /leave</td><td><span class="pill ok">Pass</span> Toast "Notifikasi masuk ke portal wali"; wali's Notifikasi shows "Keputusan izin … disetujui oleh Ustadz Hamid"; late-return notices created once per overdue leave</td></tr>
+  <tr><td>Tutorial (browser)</td><td>/tutorial</td><td><span class="pill ok">Pass</span> New sections, 47 staff steps, Developer in the subtitle, no console errors</td></tr>
+  <tr><td>Manual</td><td>Rendered through Word to PDF</td><td><span class="pill ok">Pass</span> 26 pages, table of contents filled</td></tr>
+  <tr><td>Clean-up</td><td>Removed the test thread, messages, leave, notices, delivery lines and audit entry; signed out</td><td><span class="pill ok">Done</span></td></tr>
+</table></div>
+<p>Not checked in the browser in rev. 8: clinic, discipline, attendance and bill notices (covered by the shared endpoint's API test and type checks); the production start-up refusals (covered by code review, not run against a production database). The 73-route crawl was not re-run.</p>
+</main>
+</body>
+</html>

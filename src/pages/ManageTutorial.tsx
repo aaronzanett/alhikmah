@@ -1,9 +1,11 @@
+import { useListFilter, usePagination } from "@/hooks/use-list-controls";
+import { FilterBar, Paginator } from "@/components/data/ListControls";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus, Pencil, Trash2, ChevronDown, ChevronRight, GripVertical,
   BookOpen, Users, GraduationCap, Save, RotateCcw, Eye, EyeOff,
-  AlertTriangle, Lock, ArrowUp, ArrowDown
+  ArrowUp, ArrowDown
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,11 +21,10 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
   type UserType, type TutorialStepData, type TutorialSectionData, type TutorialData,
-  loadTutorialData, saveTutorialData, getDefaultTutorialData, getIconComponent,
+  useTutorialData, saveTutorialData, getIconComponent,
   tutorialIconOptions, generateId
 } from "@/data/tutorialData";
 
-const DEV_PASSWORD = "developerganteng";
 
 const userTypeLabels: Record<UserType, { label: string; icon: typeof BookOpen }> = {
   admin: { label: "Administrator", icon: GraduationCap },
@@ -191,7 +192,7 @@ function SectionEditor({ section, onUpdate, onDelete, onMoveUp, onMoveDown, isFi
               {editingTitle ? (
                 <div className="flex items-center gap-2 flex-1">
                   <Input value={titleDraft} onChange={e => setTitleDraft(e.target.value)} className="h-8 text-sm" onKeyDown={e => e.key === "Enter" && handleSaveTitle()} autoFocus />
-                  <Button size="sm" variant="ghost" onClick={handleSaveTitle} className="h-8 px-2"><Save className="h-3.5 w-3.5" /></Button>
+                  <Button size="sm" variant="ghost" onClick={handleSaveTitle} className="h-8 px-2" aria-label="Simpan judul"><Save className="h-3.5 w-3.5" aria-hidden="true" /></Button>
                 </div>
               ) : (
                 <CardTitle className="text-sm font-semibold truncate cursor-pointer" onDoubleClick={() => setEditingTitle(true)}>
@@ -204,10 +205,10 @@ function SectionEditor({ section, onUpdate, onDelete, onMoveUp, onMoveDown, isFi
               <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => onUpdate({ ...section, isVisible: !section.isVisible })} title={section.isVisible ? "Sembunyikan" : "Tampilkan"}>
                 {section.isVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
               </Button>
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={isFirst} onClick={onMoveUp}><ArrowUp className="h-3.5 w-3.5" /></Button>
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={isLast} onClick={onMoveDown}><ArrowDown className="h-3.5 w-3.5" /></Button>
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setEditingTitle(true)}><Pencil className="h-3.5 w-3.5" /></Button>
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive hover:text-destructive" onClick={() => setDeleteConfirm(true)}><Trash2 className="h-3.5 w-3.5" /></Button>
+              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={isFirst} onClick={onMoveUp} aria-label="Pindah ke atas"><ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /></Button>
+              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" disabled={isLast} onClick={onMoveDown} aria-label="Pindah ke bawah"><ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /></Button>
+              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setEditingTitle(true)} aria-label="Ubah judul"><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></Button>
+              <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive hover:text-destructive" onClick={() => setDeleteConfirm(true)} aria-label="Hapus"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
             </div>
           </div>
         </CardHeader>
@@ -313,17 +314,25 @@ function FaqManager({ faq, onUpdate }: {
     toast.success(editingFaq ? "FAQ diperbarui" : "FAQ ditambahkan");
   };
 
+  const faqFilter = useListFilter(faq, {
+    search: (x) => `${x.question} ${x.answer}`,
+    searchPlaceholder: "Cari pertanyaan / jawaban...",
+    filters: [{ key: "visible", label: "Tampil", get: (x) => (x.isVisible ? "Ditampilkan" : "Disembunyikan") }],
+  });
+  const faqPager = usePagination(faqFilter.filtered);
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">FAQ ({faq.length})</h3>
         <Button variant="outline" size="sm" onClick={handleAdd}><Plus className="h-3.5 w-3.5 mr-1" /> Tambah FAQ</Button>
       </div>
+      <FilterBar state={faqFilter} />
       {faq.length === 0 ? (
         <p className="text-xs text-muted-foreground text-center py-8">Belum ada FAQ.</p>
       ) : (
         <div className="space-y-2">
-          {faq.map(item => (
+          {faqPager.pageRows.map(item => (
             <div key={item.id} className={`p-3 rounded-lg border bg-card ${!item.isVisible ? "opacity-50" : ""}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="flex-1 min-w-0">
@@ -340,6 +349,7 @@ function FaqManager({ faq, onUpdate }: {
               </div>
             </div>
           ))}
+          <Paginator state={faqPager} unit="FAQ" className="border rounded-xl bg-card" />
         </div>
       )}
 
@@ -367,24 +377,30 @@ function FaqManager({ faq, onUpdate }: {
 }
 
 // ─── Main Page ───
+/** Filterable, paginated list of tutorial sections; passes the section's index in the full list. */
+function PagedSections({ sections, render }: { sections: TutorialSectionData[]; render: (section: TutorialSectionData, idx: number) => React.ReactNode }) {
+  const filter = useListFilter(sections, {
+    search: (x) => `${x.title} ${x.steps.map((st) => st.title).join(" ")}`,
+    searchPlaceholder: "Cari seksi / langkah...",
+    filters: [{ key: "visible", label: "Tampil", get: (x) => (x.isVisible ? "Ditampilkan" : "Disembunyikan") }],
+  });
+  const pager = usePagination(filter.filtered);
+  return (
+    <>
+      <FilterBar state={filter} />
+      {pager.pageRows.map((x) => <div key={x.id}>{render(x, sections.indexOf(x))}</div>)}
+      <Paginator state={pager} unit="seksi" className="border rounded-xl bg-card" />
+    </>
+  );
+}
+
 const ManageTutorial = () => {
-  const [devPasswordInput, setDevPasswordInput] = useState("");
-  const [devUnlocked, setDevUnlocked] = useState(false);
-  const [devPasswordError, setDevPasswordError] = useState(false);
   const [activeTab, setActiveTab] = useState<UserType | "faq">("admin");
-  const [data, setData] = useState<TutorialData>(loadTutorialData);
+  const savedData = useTutorialData();
+  const [draft, setData] = useState<TutorialData | null>(null);
+  const data = draft ?? savedData;
   const [hasChanges, setHasChanges] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
-
-  const handleDevPasswordSubmit = () => {
-    if (devPasswordInput === DEV_PASSWORD) {
-      setDevUnlocked(true);
-      setDevPasswordError(false);
-      toast.success("Akses diberikan / Access granted");
-    } else {
-      setDevPasswordError(true);
-    }
-  };
 
   const updateData = (newData: TutorialData) => {
     setData(newData);
@@ -393,14 +409,14 @@ const ManageTutorial = () => {
 
   const handleSave = () => {
     saveTutorialData(data);
+    setData(null);
     setHasChanges(false);
     toast.success("Data tutorial berhasil disimpan — perubahan langsung tampil di halaman /tutorial");
   };
 
   const handleReset = () => {
-    const defaultData = getDefaultTutorialData();
-    setData(defaultData);
-    saveTutorialData(defaultData);
+    saveTutorialData(null);
+    setData(null);
     setHasChanges(false);
     setResetConfirm(false);
     toast.success("Data tutorial direset ke default");
@@ -446,46 +462,6 @@ const ManageTutorial = () => {
     + data.guardian.reduce((s, sec) => s + sec.steps.length, 0)
     + data.student.reduce((s, sec) => s + sec.steps.length, 0);
   const totalSections = data.admin.length + data.guardian.length + data.student.length;
-
-  if (!devUnlocked) {
-    return (
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-        <div className="mb-6">
-          <h1 className="text-lg font-bold">Kelola Tutorial / Manage Tutorial</h1>
-          <p className="text-sm text-muted-foreground">Kelola konten halaman tutorial untuk semua pengguna</p>
-        </div>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <div className="bg-card border rounded-xl p-8 shadow-card flex flex-col items-center gap-5 max-w-md w-full">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-warning/10">
-              <Lock className="h-8 w-8 text-warning" />
-            </div>
-            <div className="text-center">
-              <h3 className="text-lg font-bold text-foreground mb-1">Akses Developer / Developer Access</h3>
-              <p className="text-sm text-muted-foreground">Halaman ini memerlukan password developer untuk mengelola konten tutorial.</p>
-            </div>
-            <div className="w-full space-y-3">
-              <Input
-                type="password"
-                placeholder="Masukkan password developer..."
-                value={devPasswordInput}
-                onChange={(e) => { setDevPasswordInput(e.target.value); setDevPasswordError(false); }}
-                onKeyDown={(e) => e.key === "Enter" && handleDevPasswordSubmit()}
-                className={devPasswordError ? "border-destructive" : ""}
-              />
-              {devPasswordError && (
-                <p className="text-xs text-destructive flex items-center gap-1">
-                  <AlertTriangle className="h-3 w-3" /> Password salah. Coba lagi.
-                </p>
-              )}
-              <Button onClick={handleDevPasswordSubmit} className="w-full">
-                <Lock className="h-4 w-4 mr-2" /> Buka Akses / Unlock
-              </Button>
-            </div>
-          </div>
-        </div>
-      </motion.div>
-    );
-  }
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
@@ -548,7 +524,7 @@ const ManageTutorial = () => {
                   <p className="text-sm text-muted-foreground mb-3">Belum ada seksi tutorial untuk {userTypeLabels[type].label}.</p>
                 </div>
               ) : (
-                data[type].map((section, idx) => (
+                <PagedSections sections={data[type]} render={(section, idx) => (
                   <SectionEditor
                     key={section.id}
                     section={section}
@@ -559,7 +535,7 @@ const ManageTutorial = () => {
                     isFirst={idx === 0}
                     isLast={idx === data[type].length - 1}
                   />
-                ))
+                )} />
               )}
               <Button variant="outline" className="w-full" onClick={addSection}>
                 <Plus className="h-4 w-4 mr-1.5" /> Tambah Seksi Baru

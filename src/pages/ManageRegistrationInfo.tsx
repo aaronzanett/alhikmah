@@ -1,105 +1,95 @@
-import { useState, useEffect } from "react";
-import { format } from "date-fns";
+import { useState, useMemo } from "react";
+import { useStore } from "@/lib/store";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Calendar as CalendarWidget } from "@/components/ui/calendar";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import {
   ListOrdered, Calendar, HelpCircle, DollarSign, Plus, Pencil, Trash2,
-  CheckCircle2, ChevronUp, ChevronDown, Eye, EyeOff, CalendarIcon, GraduationCap,
+  CheckCircle2, ChevronUp, ChevronDown, Eye, EyeOff, GraduationCap,
   AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AdmissionPrograms } from "@/components/admin/AdmissionPrograms";
+import { ProgramPicker } from "@/components/forms/ProgramPicker";
+import { normalizeProgram, programStore, programTitle } from "@/data/programsData";
 import { iconRegistry, iconKeys, getIconComponent, colorPresets } from "@/lib/iconMap";
 
 import {
-  registrationSteps,
-  scheduleData,
-  requirementsData,
-  costData,
-  faqData,
-  loadFeeConfig,
-  saveFeeConfig,
-  formatDateDisplay,
-  formatPeriodDisplay,
+  registrationStepsStore,
+  faqStore,
+  requirementStore,
+  costStore,
+  feeConfigStore,
   type AlurItem,
-  type JadwalItem,
   type PersyaratanItem,
   type BiayaItem,
   type FAQItem,
   type FeeMode,
-  type RegistrationFeeConfig,
 } from "@/data/registrationData";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-
-// ─── DatePicker helper ───
-function DatePickerField({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
-  const date = value ? new Date(value + "T00:00:00") : undefined;
-  return (
-    <div className="space-y-2">
-      <label className="text-sm font-medium">{label}</label>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !date && "text-muted-foreground")}>
-            <CalendarIcon className="mr-2 h-4 w-4" />
-            {date ? format(date, "dd MMM yyyy") : "Pilih tanggal"}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="start">
-          <CalendarWidget
-            mode="single"
-            selected={date}
-            onSelect={(d) => { if (d) onChange(format(d, "yyyy-MM-dd")); }}
-            initialFocus
-            className="p-3 pointer-events-auto"
-          />
-        </PopoverContent>
-      </Popover>
-    </div>
-  );
-}
+import { useListFilter, usePagination } from "@/hooks/use-list-controls";
+import { FilterBar, Paginator } from "@/components/data/ListControls";
 
 // ─── Tab Sections ───
 const tabs = [
+  { value: "jadwal", label: "Program & Jadwal", icon: Calendar, count: 0 },
   { value: "alur", label: "Alur Pendaftaran", icon: ListOrdered, count: 0 },
-  { value: "jadwal", label: "Jadwal", icon: Calendar, count: 0 },
   { value: "persyaratan", label: "Persyaratan", icon: CheckCircle2, count: 0 },
   { value: "biaya", label: "Biaya", icon: DollarSign, count: 0 },
   { value: "faq", label: "FAQ", icon: HelpCircle, count: 0 },
 ];
 
+/** Reads a dynamic field from a typed record (used by the generic ordering helpers). */
+const field = (item: object, key: string): unknown => (item as Record<string, unknown>)[key];
+
 const ManageRegistrationInfo = () => {
-  const [alur, setAlur] = useState<AlurItem[]>(() => [...registrationSteps].sort((a, b) => a.step - b.step));
-  const [jadwal, setJadwal] = useState<JadwalItem[]>(scheduleData);
-  const [persyaratan, setPersyaratan] = useState<PersyaratanItem[]>(() => [...requirementsData].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
-  const [biaya, setBiaya] = useState<BiayaItem[]>(() => [...costData].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
-  const [faq, setFaq] = useState<FAQItem[]>(() => [...faqData].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
-  const [feeConfig, setFeeConfig] = useState<RegistrationFeeConfig>(() => loadFeeConfig());
+  // Steps are persisted so the public /registration page follows every change made here.
+  const alurRaw = useStore(registrationStepsStore);
+  const alur = useMemo(() => [...alurRaw].sort((a, b) => a.step - b.step), [alurRaw]);
+  const setAlur = registrationStepsStore.set;
+  const persyaratanRaw = useStore(requirementStore);
+  const persyaratan = useMemo(() => [...persyaratanRaw].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), [persyaratanRaw]);
+  const setPersyaratan = requirementStore.set;
+  const biayaRaw = useStore(costStore);
+  const biaya = useMemo(() => [...biayaRaw].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), [biayaRaw]);
+  const setBiaya = costStore.set;
+  const faqRaw = useStore(faqStore);
+  const faq = useMemo(() => [...faqRaw].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), [faqRaw]);
+  const setFaq = faqStore.set;
+  const feeConfig = useStore(feeConfigStore);
+  const setFeeConfig = feeConfigStore.set;
 
-  // Persist fee config to localStorage
-  useEffect(() => { saveFeeConfig(feeConfig); }, [feeConfig]);
-
+  // One dialog edits five differently-shaped item types, so its draft is loosely typed.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [editDialog, setEditDialog] = useState<{ type: string; data: any; isNew: boolean } | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{ type: string; id: string } | null>(null);
 
-  // Program dialog state
-  const [programDialog, setProgramDialog] = useState(false);
-  const [newProgramName, setNewProgramName] = useState("");
+  const programs = useStore(programStore);
+  const psbPrograms = useMemo(() => programs.filter((p) => p.admission !== "none" && p.status !== "Nonaktif").sort((a, b) => a.order - b.order), [programs]);
 
   const showToast = (msg: string) => toast.success(msg, { duration: 2500 });
+
+  // ─── List filters & pagination (15 per page) ───
+  const statusFilterDef = <T extends { status?: string }>() => ({ key: "status", label: "Status", get: (i: T) => i.status });
+  const fAlur = useListFilter(alur, { search: (i) => `${i.title} ${i.desc}`, searchPlaceholder: "Cari langkah...", filters: [statusFilterDef<AlurItem>()] });
+  const fPers = useListFilter(persyaratan, { search: (i) => i.title, searchPlaceholder: "Cari persyaratan...", filters: [statusFilterDef<PersyaratanItem>()] });
+  const fBiaya = useListFilter(biaya, { search: (i) => `${i.item} ${i.note}`, searchPlaceholder: "Cari biaya...", filters: [statusFilterDef<BiayaItem>()] });
+  const fFaq = useListFilter(faq, { search: (i) => `${i.question} ${i.answer}`, searchPlaceholder: "Cari pertanyaan...", filters: [statusFilterDef<FAQItem>()] });
+  const pAlur = usePagination(fAlur.filtered);
+  const pPers = usePagination(fPers.filtered);
+  const pBiaya = usePagination(fBiaya.filtered);
+  const pFaq = usePagination(fFaq.filtered);
 
   // ─── Generic handlers ───
   const handleDelete = () => {
     if (!deleteDialog) return;
     const { type, id } = deleteDialog;
     if (type === "alur") setAlur((prev) => prev.filter((i) => i.id !== id));
-    if (type === "jadwal") setJadwal((prev) => prev.filter((i) => i.id !== id));
     if (type === "persyaratan") setPersyaratan((prev) => prev.filter((i) => i.id !== id));
     if (type === "biaya") setBiaya((prev) => prev.filter((i) => i.id !== id));
     if (type === "faq") setFaq((prev) => prev.filter((i) => i.id !== id));
@@ -112,21 +102,21 @@ const ManageRegistrationInfo = () => {
     const { type, data, isNew } = editDialog;
 
     const enforceAndSort = <T extends { id: string }>(items: T[], orderField: string, newOrder: number, currentId: string | null): T[] => {
-      const conflict = items.find((i: any) => Number(i[orderField]) === newOrder && i.id !== currentId);
+      const conflict = items.find((i) => Number(field(i, orderField)) === newOrder && i.id !== currentId);
       let result = items;
       if (conflict) {
         toast.success(`Urutan ${newOrder} sudah digunakan, item lain digeser otomatis.`, { duration: 3000 });
-        result = items.map((i: any) => {
+        result = items.map((i) => {
           if (i.id === currentId) return i;
-          if (Number(i[orderField]) >= newOrder) return { ...i, [orderField]: Number(i[orderField]) + 1 };
+          if (Number(field(i, orderField)) >= newOrder) return { ...i, [orderField]: Number(field(i, orderField)) + 1 };
           return i;
         });
       }
       return result;
     };
 
-    const sortBy = <T extends Record<string, any>>(items: T[], field: string): T[] =>
-      [...items].sort((a, b) => Number(a[field]) - Number(b[field]));
+    const sortBy = <T extends object>(items: T[], key: string): T[] =>
+      [...items].sort((a, b) => Number(field(a, key)) - Number(field(b, key)));
 
     if (type === "alur") {
       setAlur((prev) => {
@@ -134,9 +124,6 @@ const ManageRegistrationInfo = () => {
         const updated = isNew ? [...shifted, { ...data, id: `A${Date.now()}` }] : shifted.map((i) => (i.id === data.id ? data : i));
         return sortBy(updated, "step");
       });
-    }
-    if (type === "jadwal") {
-      setJadwal((prev) => isNew ? [...prev, { ...data, id: `J${Date.now()}` }] : prev.map((i) => (i.id === data.id ? data : i)));
     }
     if (type === "persyaratan") {
       setPersyaratan((prev) => {
@@ -164,7 +151,7 @@ const ManageRegistrationInfo = () => {
   };
 
   const toggleStatus = (type: string, id: string) => {
-    const toggle = (item: any) => ({ ...item, status: item.status === "Aktif" ? "Nonaktif" : "Aktif" });
+    const toggle = <T extends { status?: string }>(item: T): T => ({ ...item, status: item.status === "Aktif" ? "Nonaktif" : "Aktif" });
     if (type === "alur") setAlur((prev) => prev.map((i) => (i.id === id ? toggle(i) : i)));
     if (type === "persyaratan") setPersyaratan((prev) => prev.map((i) => (i.id === id ? toggle(i) : i)));
     if (type === "biaya") setBiaya((prev) => prev.map((i) => (i.id === id ? toggle(i) : i)));
@@ -174,13 +161,17 @@ const ManageRegistrationInfo = () => {
 
   const moveItem = (type: string, id: string, direction: "up" | "down") => {
     const reorder = <T extends { id: string }>(items: T[], orderField: string): T[] => {
-      const idx = items.findIndex((i) => i.id === id);
-      if ((direction === "up" && idx === 0) || (direction === "down" && idx === items.length - 1)) return items;
-      const newItems = [...items];
+      // Work on sorted copies: store rows must never be mutated in place (saves compare old vs new).
+      const sorted = [...items].sort((x, y) => Number((x as Record<string, unknown>)[orderField] ?? 0) - Number((y as Record<string, unknown>)[orderField] ?? 0)).map((i) => ({ ...i }));
+      const idx = sorted.findIndex((i) => i.id === id);
+      if ((direction === "up" && idx === 0) || (direction === "down" && idx === sorted.length - 1)) return items;
+      const newItems = sorted;
       const swapIdx = direction === "up" ? idx - 1 : idx + 1;
-      const tempOrder = (newItems[idx] as any)[orderField];
-      (newItems[idx] as any)[orderField] = (newItems[swapIdx] as any)[orderField];
-      (newItems[swapIdx] as any)[orderField] = tempOrder;
+      const a = newItems[idx] as Record<string, unknown>;
+      const b = newItems[swapIdx] as Record<string, unknown>;
+      const tempOrder = a[orderField];
+      a[orderField] = b[orderField];
+      b[orderField] = tempOrder;
       [newItems[idx], newItems[swapIdx]] = [newItems[swapIdx], newItems[idx]];
       return newItems;
     };
@@ -190,32 +181,10 @@ const ManageRegistrationInfo = () => {
     showToast("Urutan berhasil diubah");
   };
 
-  const handleAddProgram = () => {
-    const name = newProgramName.trim();
-    if (!name) return;
-    // Check duplicate
-    const existing = Array.from(new Set(jadwal.map(j => j.program)));
-    if (existing.includes(name)) {
-      toast.error(`Program "${name}" sudah ada.`);
-      return;
-    }
-    setJadwal(prev => [...prev, {
-      id: `J${Date.now()}`, program: name, wave: "Gelombang 1",
-      periodStart: "", periodEnd: "", testDate: "", resultDate: "", status: "Dibuka",
-    }]);
-    setFeeConfig(prev => ({
-      ...prev,
-      programFees: { ...prev.programFees, [name]: "Rp 0" },
-    }));
-    setProgramDialog(false);
-    setNewProgramName("");
-    showToast(`Program "${name}" berhasil ditambahkan`);
-  };
-
   // ─── Tab counts ───
   const tabsWithCount = tabs.map((t) => {
     if (t.value === "alur") return { ...t, count: alur.length };
-    if (t.value === "jadwal") return { ...t, count: jadwal.length };
+    if (t.value === "jadwal") return { ...t, count: psbPrograms.length };
     if (t.value === "persyaratan") return { ...t, count: persyaratan.length };
     if (t.value === "biaya") return { ...t, count: biaya.length };
     if (t.value === "faq") return { ...t, count: faq.length };
@@ -227,11 +196,11 @@ const ManageRegistrationInfo = () => {
       <div>
         <h1 className="text-2xl font-bold text-foreground">Kelola Info Pendaftaran</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Kelola konten halaman pendaftaran website — alur, jadwal, persyaratan, biaya, dan FAQ.
+          Atur program yang menerima pendaftaran beserta gelombangnya, lalu alur, persyaratan, biaya, dan FAQ halaman pendaftaran.
         </p>
       </div>
 
-      <Tabs defaultValue="alur" className="space-y-6">
+      <Tabs defaultValue="jadwal" className="space-y-6">
         <TabsList className="w-full flex flex-wrap h-auto gap-1 bg-muted/50 p-1.5 rounded-xl">
           {tabsWithCount.map((tab) => (
             <TabsTrigger
@@ -257,8 +226,9 @@ const ManageRegistrationInfo = () => {
               <Plus className="h-4 w-4 mr-1" /> Tambah Langkah
             </Button>
           </div>
+          <FilterBar state={fAlur} />
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {alur.map((item) => {
+            {pAlur.pageRows.map((item) => {
               const Icon = getIconComponent(item.iconKey);
               return (
                 <Card key={item.id} className={`relative group ${item.status === "Nonaktif" ? "opacity-50" : ""}`}>
@@ -298,17 +268,67 @@ const ManageRegistrationInfo = () => {
               );
             })}
           </div>
+          <Paginator state={pAlur} unit="langkah" className="border rounded-xl bg-card" />
         </TabsContent>
 
-        {/* ═══ JADWAL ═══ */}
+        {/* ═══ PROGRAM & JADWAL ═══ */}
         <TabsContent value="jadwal" className="space-y-4">
+          <AdmissionPrograms />
+        </TabsContent>
+
+        {/* ═══ PERSYARATAN ═══ */}
+        <TabsContent value="persyaratan" className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">Kelola jadwal pendaftaran per program dan gelombang.</p>
-            <Button size="sm" onClick={() => { setNewProgramName(""); setProgramDialog(true); }}>
-              <Plus className="h-4 w-4 mr-1" /> Tambah Program
+            <p className="text-sm text-muted-foreground">Kelola daftar persyaratan pendaftaran.</p>
+            <Button size="sm" onClick={() => setEditDialog({
+              type: "persyaratan", isNew: true,
+              data: { title: "", order: Math.max(0, ...persyaratan.map(p => p.order ?? 0)) + 1, status: "Aktif" },
+            })}>
+              <Plus className="h-4 w-4 mr-1" /> Tambah Syarat
             </Button>
           </div>
+          <FilterBar state={fPers} />
+          <Card>
+            <CardContent className="p-0">
+              <div className="divide-y">
+                {pPers.pageRows.map((item) => [item, persyaratan.indexOf(item)] as const).map(([item, idx]) => (
+                  <div key={item.id} className={cn("flex items-center gap-3 p-4 transition-colors hover:bg-muted/30", item.status === "Nonaktif" && "opacity-50")}>
+                    <div className="flex flex-col gap-0.5">
+                      <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === 0} onClick={() => moveItem("persyaratan", item.id, "up")}>
+                        <ChevronUp className="h-3 w-3" />
+                      </Button>
+                      <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === persyaratan.length - 1} onClick={() => moveItem("persyaratan", item.id, "down")}>
+                        <ChevronDown className="h-3 w-3" />
+                      </Button>
+                    </div>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary/10 text-primary text-xs font-bold shrink-0">{idx + 1}</span>
+                    <span className="flex-1 text-sm text-foreground">{item.title}</span>
+                    <div className="flex items-center gap-1">
+                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => toggleStatus("persyaratan", item.id)} title={item.status === "Aktif" ? "Sembunyikan" : "Tampilkan"}>
+                        {item.status === "Aktif" ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
+                      </Button>
+                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditDialog({ type: "persyaratan", data: { ...item }, isNew: false })}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteDialog({ type: "persyaratan", id: item.id })}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {persyaratan.length === 0 && (
+                  <div className="p-8 text-center text-sm text-muted-foreground">
+                    Belum ada persyaratan. Klik "Tambah Syarat" untuk memulai.
+                  </div>
+                )}
+              </div>
+              <Paginator state={pPers} unit="syarat" />
+            </CardContent>
+          </Card>
+        </TabsContent>
 
+        {/* ═══ BIAYA ═══ */}
+        <TabsContent value="biaya" className="space-y-4">
           {/* ═══ BIAYA PENDAFTARAN CONFIG ═══ */}
           <Card>
             <CardHeader className="pb-3">
@@ -316,7 +336,7 @@ const ManageRegistrationInfo = () => {
                 <DollarSign className="h-4 w-4 text-primary" />
                 Biaya Pendaftaran
               </CardTitle>
-              <CardDescription className="text-xs">Atur mode biaya pendaftaran yang berlaku untuk semua program.</CardDescription>
+              <CardDescription className="text-xs">Biaya yang dibayar saat mengisi formulir online.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <RadioGroup
@@ -359,15 +379,16 @@ const ManageRegistrationInfo = () => {
               {feeConfig.mode === "per-program" && (
                 <div className="space-y-3">
                   <label className="text-sm font-medium">Biaya per Program</label>
-                  {Array.from(new Set(jadwal.map(j => j.program))).filter(Boolean).map(prog => (
-                    <div key={prog} className="flex items-center gap-3">
-                      <span className="text-sm text-foreground min-w-[180px]">{prog}</span>
+                  {psbPrograms.map(prog => (
+                    <div key={prog.id} className="flex items-center gap-3">
+                      <span className="text-sm text-foreground min-w-[180px]">{prog.title}</span>
                       <Input
                         className="max-w-[200px]"
-                        value={feeConfig.programFees[prog] || ""}
+                        aria-label={`Biaya pendaftaran ${prog.title}`}
+                        value={feeConfig.programFees[prog.id] ?? feeConfig.programFees[prog.title] ?? ""}
                         onChange={(e) => setFeeConfig(prev => ({
                           ...prev,
-                          programFees: { ...prev.programFees, [prog]: e.target.value },
+                          programFees: { ...prev.programFees, [prog.id]: e.target.value },
                         }))}
                         placeholder="Rp 0"
                       />
@@ -385,148 +406,33 @@ const ManageRegistrationInfo = () => {
             </CardContent>
           </Card>
 
-          {(() => {
-            const programs = Array.from(new Set(jadwal.map(j => j.program))).filter(Boolean);
-            return (
-              <div className="space-y-6">
-                {programs.length === 0 && (
-                  <Card className="p-8 text-center">
-                    <GraduationCap className="h-10 w-10 text-muted-foreground/30 mx-auto mb-3" />
-                    <p className="text-sm text-muted-foreground">Belum ada program. Klik "Tambah Program" untuk memulai.</p>
-                  </Card>
-                )}
-                {programs.map(prog => {
-                  const waves = jadwal.filter(j => j.program === prog);
-                  return (
-                    <Card key={prog}>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm flex items-center gap-2">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary text-xs font-bold">
-                            {prog.charAt(0)}
-                          </span>
-                          <div className="flex-1">
-                            <span className="text-foreground">{prog}</span>
-                            <span className="text-xs font-normal text-muted-foreground ml-2">
-                              {waves.length} gelombang
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setEditDialog({
-                              type: "jadwal", isNew: true,
-                              data: { program: prog, wave: `Gelombang ${waves.length + 1}`, periodStart: "", periodEnd: "", testDate: "", resultDate: "", status: "Dibuka" },
-                            })}>
-                              <Plus className="h-3.5 w-3.5 mr-1" /> Gelombang
-                            </Button>
-                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteDialog({ type: "program", id: prog })}>
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="p-0">
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-sm">
-                            <thead>
-                              <tr className="border-b bg-muted/50">
-                                <th className="text-left p-3 font-semibold text-foreground">Gelombang</th>
-                                <th className="text-left p-3 font-semibold text-foreground">Periode Daftar</th>
-                                <th className="text-left p-3 font-semibold text-foreground">Tes Seleksi</th>
-                                <th className="text-left p-3 font-semibold text-foreground">Pengumuman</th>
-                                <th className="text-left p-3 font-semibold text-foreground">Status</th>
-                                <th className="text-right p-3 font-semibold text-foreground">Aksi</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {waves.map(item => (
-                                <tr key={item.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
-                                  <td className="p-3 font-semibold text-foreground">{item.wave}</td>
-                                  <td className="p-3 text-muted-foreground">{formatPeriodDisplay(item.periodStart, item.periodEnd)}</td>
-                                  <td className="p-3 text-muted-foreground">{formatDateDisplay(item.testDate)}</td>
-                                  <td className="p-3 text-muted-foreground">{formatDateDisplay(item.resultDate)}</td>
-                                  <td className="p-3">
-                                    <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${
-                                      item.status === "Dibuka" ? "bg-success/10 text-success" :
-                                      item.status === "Segera" ? "bg-warning/10 text-warning" :
-                                      "bg-muted text-muted-foreground"
-                                    }`}>{item.status}</span>
-                                  </td>
-                                  <td className="p-3 text-right">
-                                    <div className="flex items-center justify-end gap-1">
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditDialog({ type: "jadwal", data: { ...item }, isNew: false })}>
-                                        <Pencil className="h-3.5 w-3.5" />
-                                      </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteDialog({ type: "jadwal", id: item.id })}>
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                      </Button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
-            );
-          })()}
-        </TabsContent>
-
-        {/* ═══ PERSYARATAN ═══ */}
-        <TabsContent value="persyaratan" className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">Kelola daftar persyaratan pendaftaran.</p>
-            <Button size="sm" onClick={() => setEditDialog({
-              type: "persyaratan", isNew: true,
-              data: { title: "", order: Math.max(0, ...persyaratan.map(p => p.order ?? 0)) + 1, status: "Aktif" },
-            })}>
-              <Plus className="h-4 w-4 mr-1" /> Tambah Syarat
-            </Button>
-          </div>
           <Card>
-            <CardContent className="p-0">
-              <div className="divide-y">
-                {persyaratan.map((item, idx) => (
-                  <div key={item.id} className={cn("flex items-center gap-3 p-4 transition-colors hover:bg-muted/30", item.status === "Nonaktif" && "opacity-50")}>
-                    <div className="flex flex-col gap-0.5">
-                      <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === 0} onClick={() => moveItem("persyaratan", item.id, "up")}>
-                        <ChevronUp className="h-3 w-3" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === persyaratan.length - 1} onClick={() => moveItem("persyaratan", item.id, "down")}>
-                        <ChevronDown className="h-3 w-3" />
-                      </Button>
-                    </div>
-                    <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary/10 text-primary text-xs font-bold shrink-0">{idx + 1}</span>
-                    <span className="flex-1 text-sm text-foreground">{item.title}</span>
-                    <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => toggleStatus("persyaratan", item.id)} title={item.status === "Aktif" ? "Sembunyikan" : "Tampilkan"}>
-                        {item.status === "Aktif" ? <Eye className="h-3.5 w-3.5 text-primary" /> : <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />}
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditDialog({ type: "persyaratan", data: { ...item }, isNew: false })}>
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleteDialog({ type: "persyaratan", id: item.id })}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-                {persyaratan.length === 0 && (
-                  <div className="p-8 text-center text-sm text-muted-foreground">
-                    Belum ada persyaratan. Klik "Tambah Syarat" untuk memulai.
-                  </div>
-                )}
-              </div>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm flex items-center gap-2"><GraduationCap className="h-4 w-4 text-primary" /> SPP per program</CardTitle>
+              <CardDescription className="text-xs">SPP bulanan tiap program tampil di Rincian Biaya halaman pendaftaran dan dipakai saat membuat tagihan SPP.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {psbPrograms.map((prog) => (
+                <div key={prog.id} className="flex items-center gap-3">
+                  <span className="text-sm text-foreground min-w-[180px]">{prog.title}</span>
+                  <Input
+                    className="max-w-[200px]"
+                    aria-label={`SPP bulanan ${prog.title}`}
+                    value={prog.tuition}
+                    onChange={(e) => programStore.set((prev) => prev.map((p) => (p.id === prog.id ? normalizeProgram({ ...p, tuition: e.target.value }) : p)))}
+                    placeholder="Ikuti SPP umum"
+                  />
+                </div>
+              ))}
+              {psbPrograms.length === 0 && <p className="text-sm text-muted-foreground">Belum ada program yang menerima pendaftaran.</p>}
             </CardContent>
           </Card>
-        </TabsContent>
 
-        {/* ═══ BIAYA ═══ */}
-        <TabsContent value="biaya" className="space-y-4">
+          <div className="pt-2">
+            <p className="text-sm font-semibold text-foreground">Rincian biaya</p>
+          </div>
           <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">Kelola rincian biaya pendidikan.</p>
+            <p className="text-sm text-muted-foreground">Rincian biaya pendidikan. Batasi ke program tertentu bila biayanya berbeda.</p>
             <Button size="sm" onClick={() => setEditDialog({
               type: "biaya", isNew: true,
               data: { item: "", amount: "", note: "", order: Math.max(0, ...biaya.map(b => b.order ?? 0)) + 1, status: "Aktif" },
@@ -534,10 +440,11 @@ const ManageRegistrationInfo = () => {
               <Plus className="h-4 w-4 mr-1" /> Tambah Biaya
             </Button>
           </div>
+          <FilterBar state={fBiaya} />
           <Card>
             <CardContent className="p-0">
               <div className="divide-y">
-                {biaya.map((item, idx) => (
+                {pBiaya.pageRows.map((item) => [item, biaya.indexOf(item)] as const).map(([item, idx]) => (
                   <div key={item.id} className={cn("flex items-center gap-3 p-4 transition-colors hover:bg-muted/30", item.status === "Nonaktif" && "opacity-50")}>
                     <div className="flex flex-col gap-0.5">
                       <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === 0} onClick={() => moveItem("biaya", item.id, "up")}>
@@ -549,7 +456,12 @@ const ManageRegistrationInfo = () => {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground">{item.item}</p>
-                      <p className="text-xs text-muted-foreground">{item.note}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {item.note}
+                        <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium">
+                          {item.programs?.length ? item.programs.map((id) => programTitle(programs, id)).join(", ") : "Semua program"}
+                        </span>
+                      </p>
                     </div>
                     <span className="text-sm font-bold text-primary whitespace-nowrap">{item.amount}</span>
                     <div className="flex items-center gap-1">
@@ -571,6 +483,7 @@ const ManageRegistrationInfo = () => {
                   </div>
                 )}
               </div>
+              <Paginator state={pBiaya} unit="biaya" />
             </CardContent>
           </Card>
         </TabsContent>
@@ -586,10 +499,11 @@ const ManageRegistrationInfo = () => {
               <Plus className="h-4 w-4 mr-1" /> Tambah FAQ
             </Button>
           </div>
+          <FilterBar state={fFaq} />
           <Card>
             <CardContent className="p-0">
               <div className="divide-y">
-                {faq.map((item, idx) => (
+                {pFaq.pageRows.map((item) => [item, faq.indexOf(item)] as const).map(([item, idx]) => (
                   <div key={item.id} className={cn("p-4 transition-colors hover:bg-muted/30", item.status === "Nonaktif" && "opacity-50")}>
                     <div className="flex items-start gap-3">
                       <div className="flex flex-col gap-0.5 mt-1">
@@ -625,57 +539,11 @@ const ManageRegistrationInfo = () => {
                   </div>
                 )}
               </div>
+              <Paginator state={pFaq} unit="FAQ" />
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
-
-      {/* ═══ ADD PROGRAM DIALOG ═══ */}
-      <Dialog open={programDialog} onOpenChange={setProgramDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <GraduationCap className="h-5 w-5 text-primary" />
-              Tambah Program Baru
-            </DialogTitle>
-            <DialogDescription>
-              Masukkan nama program pendaftaran. Gelombang pertama akan otomatis dibuat.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Nama Program</label>
-              <Input
-                placeholder="Contoh: Tahfidz Al-Qur'an"
-                value={newProgramName}
-                onChange={(e) => setNewProgramName(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") handleAddProgram(); }}
-                autoFocus
-              />
-            </div>
-            {newProgramName.trim() && (
-              <div className="rounded-xl border bg-muted/30 p-4 space-y-2">
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Preview</p>
-                <div className="flex items-center gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary text-sm font-bold">
-                    {newProgramName.trim().charAt(0).toUpperCase()}
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{newProgramName.trim()}</p>
-                    <p className="text-xs text-muted-foreground">Gelombang 1 akan dibuat otomatis</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setProgramDialog(false)}>Batal</Button>
-            <Button onClick={handleAddProgram} disabled={!newProgramName.trim()}>
-              <Plus className="h-4 w-4 mr-1" /> Tambah Program
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* ═══ EDIT DIALOG ═══ */}
       <Dialog open={!!editDialog} onOpenChange={() => setEditDialog(null)}>
@@ -683,7 +551,7 @@ const ManageRegistrationInfo = () => {
           <DialogHeader>
             <DialogTitle>
               {editDialog?.isNew ? "Tambah" : "Edit"}{" "}
-              {editDialog?.type === "alur" ? "Langkah" : editDialog?.type === "jadwal" ? "Gelombang" : editDialog?.type === "persyaratan" ? "Persyaratan" : editDialog?.type === "biaya" ? "Biaya" : "FAQ"}
+              {editDialog?.type === "alur" ? "Langkah" : editDialog?.type === "persyaratan" ? "Persyaratan" : editDialog?.type === "biaya" ? "Biaya" : "FAQ"}
             </DialogTitle>
           </DialogHeader>
 
@@ -782,44 +650,6 @@ const ManageRegistrationInfo = () => {
             </div>
           )}
 
-          {editDialog?.type === "jadwal" && (
-            <div className="space-y-4">
-              {/* Program read-only display */}
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Program</label>
-                <div className="flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2.5">
-                  <GraduationCap className="h-4 w-4 text-primary" />
-                  <span className="text-sm font-medium text-foreground">{editDialog.data.program}</span>
-                </div>
-              </div>
-              <div className="space-y-2"><label className="text-sm font-medium">Gelombang</label><Input value={editDialog.data.wave} onChange={(e) => setEditDialog({ ...editDialog, data: { ...editDialog.data, wave: e.target.value } })} placeholder="Contoh: Gelombang 1" /></div>
-              <div className="grid grid-cols-2 gap-4">
-                <DatePickerField label="Periode Mulai" value={editDialog.data.periodStart || ""} onChange={(v) => setEditDialog({ ...editDialog, data: { ...editDialog.data, periodStart: v } })} />
-                <DatePickerField label="Periode Selesai" value={editDialog.data.periodEnd || ""} onChange={(v) => setEditDialog({ ...editDialog, data: { ...editDialog.data, periodEnd: v } })} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <DatePickerField label="Tanggal Tes" value={editDialog.data.testDate || ""} onChange={(v) => setEditDialog({ ...editDialog, data: { ...editDialog.data, testDate: v } })} />
-                <DatePickerField label="Tanggal Hasil" value={editDialog.data.resultDate || ""} onChange={(v) => setEditDialog({ ...editDialog, data: { ...editDialog.data, resultDate: v } })} />
-              </div>
-              <div className="space-y-2"><label className="text-sm font-medium">Status</label>
-                <Select value={editDialog.data.status} onValueChange={(v) => setEditDialog({ ...editDialog, data: { ...editDialog.data, status: v } })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Dibuka">
-                      <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-success" /> Dibuka</span>
-                    </SelectItem>
-                    <SelectItem value="Segera">
-                      <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-warning" /> Segera</span>
-                    </SelectItem>
-                    <SelectItem value="Tertutup">
-                      <span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-muted-foreground" /> Tertutup</span>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          )}
-
           {editDialog?.type === "persyaratan" && (
             <div className="space-y-4">
               <div className="space-y-2"><label className="text-sm font-medium">Persyaratan</label><Input value={editDialog.data.title} onChange={(e) => setEditDialog({ ...editDialog, data: { ...editDialog.data, title: e.target.value } })} placeholder="Contoh: Fotokopi akta kelahiran (2 lembar)" /></div>
@@ -832,6 +662,15 @@ const ManageRegistrationInfo = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2"><label className="text-sm font-medium">Jumlah</label><Input value={editDialog.data.amount} onChange={(e) => setEditDialog({ ...editDialog, data: { ...editDialog.data, amount: e.target.value } })} placeholder="Rp 1.500.000" /></div>
                 <div className="space-y-2"><label className="text-sm font-medium">Keterangan</label><Input value={editDialog.data.note} onChange={(e) => setEditDialog({ ...editDialog, data: { ...editDialog.data, note: e.target.value } })} placeholder="Sekali bayar / Per bulan" /></div>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Berlaku untuk</label>
+                <ProgramPicker
+                  label="Program yang dikenai biaya ini"
+                  value={editDialog.data.programs}
+                  onChange={(programs) => setEditDialog({ ...editDialog, data: { ...editDialog.data, programs } })}
+                  options={psbPrograms.map((p) => ({ value: p.id, label: p.title }))}
+                />
               </div>
             </div>
           )}
@@ -860,21 +699,11 @@ const ManageRegistrationInfo = () => {
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            {deleteDialog?.type === "program"
-              ? `Semua gelombang di program "${deleteDialog.id}" akan ikut dihapus. Lanjutkan?`
-              : "Item yang dihapus tidak dapat dikembalikan. Lanjutkan?"}
+            Item yang dihapus tidak dapat dikembalikan. Lanjutkan?
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteDialog(null)}>Batal</Button>
-            <Button variant="destructive" onClick={() => {
-              if (deleteDialog?.type === "program") {
-                setJadwal(prev => prev.filter(j => j.program !== deleteDialog.id));
-                setDeleteDialog(null);
-                showToast(`Program berhasil dihapus`);
-              } else {
-                handleDelete();
-              }
-            }}>Hapus</Button>
+            <Button variant="destructive" onClick={handleDelete}>Hapus</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

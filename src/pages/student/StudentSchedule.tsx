@@ -1,71 +1,12 @@
 import { motion } from "framer-motion";
-import { Calendar, Clock, MapPin } from "lucide-react";
+import { Clock, MapPin } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { usePortalSchedule } from "@/hooks/use-portal-data";
 
-type DayKey = "senin" | "selasa" | "rabu" | "kamis" | "jumat" | "sabtu";
 
-interface ScheduleItem {
-  time: string;
-  subject: string;
-  teacher: string;
-  room: string;
-  type?: "academic" | "tahfidz" | "extracurricular";
-}
 
-const schedule: Record<DayKey, ScheduleItem[]> = {
-  senin: [
-    { time: "05:00 - 06:00", subject: "Tahfidz Al-Qur'an", teacher: "Ust. Ahmad Kholid", room: "Masjid", type: "tahfidz" },
-    { time: "07:00 - 08:30", subject: "Matematika", teacher: "Ust. Budi", room: "Ruang 10-A" },
-    { time: "08:30 - 10:00", subject: "Bahasa Arab", teacher: "Ust. Hamid", room: "Ruang 10-A" },
-    { time: "10:15 - 11:45", subject: "Fiqih", teacher: "Ust. Yusuf", room: "Ruang 10-A" },
-    { time: "13:00 - 14:30", subject: "Fisika", teacher: "Ust. Rudi", room: "Lab Fisika" },
-    { time: "15:30 - 17:00", subject: "Pramuka", teacher: "Ust. Hendra", room: "Lapangan", type: "extracurricular" },
-  ],
-  selasa: [
-    { time: "05:00 - 06:00", subject: "Tahfidz Al-Qur'an", teacher: "Ust. Ahmad Kholid", room: "Masjid", type: "tahfidz" },
-    { time: "07:00 - 08:30", subject: "Bahasa Indonesia", teacher: "Ust. Siti", room: "Ruang 10-A" },
-    { time: "08:30 - 10:00", subject: "Kimia", teacher: "Ust. Dewi", room: "Lab Kimia" },
-    { time: "10:15 - 11:45", subject: "Tafsir Al-Qur'an", teacher: "Ust. Ahmad", room: "Ruang 10-A" },
-    { time: "13:00 - 14:30", subject: "Bahasa Inggris", teacher: "Miss Sarah", room: "Ruang 10-A" },
-  ],
-  rabu: [
-    { time: "05:00 - 06:00", subject: "Tahfidz Al-Qur'an", teacher: "Ust. Ahmad Kholid", room: "Masjid", type: "tahfidz" },
-    { time: "07:00 - 08:30", subject: "Matematika", teacher: "Ust. Budi", room: "Ruang 10-A" },
-    { time: "08:30 - 10:00", subject: "Biologi", teacher: "Ust. Rina", room: "Lab Bio" },
-    { time: "10:15 - 11:45", subject: "Hadits", teacher: "Ust. Khaled", room: "Ruang 10-A" },
-    { time: "13:00 - 14:30", subject: "Bahasa Arab", teacher: "Ust. Hamid", room: "Ruang 10-A" },
-    { time: "15:30 - 17:00", subject: "Futsal", teacher: "Ust. Fajar", room: "Lapangan", type: "extracurricular" },
-  ],
-  kamis: [
-    { time: "05:00 - 06:00", subject: "Tahfidz Al-Qur'an", teacher: "Ust. Ahmad Kholid", room: "Masjid", type: "tahfidz" },
-    { time: "07:00 - 08:30", subject: "Fisika", teacher: "Ust. Rudi", room: "Lab Fisika" },
-    { time: "08:30 - 10:00", subject: "Fiqih", teacher: "Ust. Yusuf", room: "Ruang 10-A" },
-    { time: "10:15 - 11:45", subject: "Bahasa Indonesia", teacher: "Ust. Siti", room: "Ruang 10-A" },
-    { time: "13:00 - 14:30", subject: "Kimia", teacher: "Ust. Dewi", room: "Lab Kimia" },
-  ],
-  jumat: [
-    { time: "05:00 - 06:00", subject: "Tahfidz Al-Qur'an", teacher: "Ust. Ahmad Kholid", room: "Masjid", type: "tahfidz" },
-    { time: "07:00 - 08:30", subject: "Bahasa Inggris", teacher: "Miss Sarah", room: "Ruang 10-A" },
-    { time: "08:30 - 10:00", subject: "Tafsir Al-Qur'an", teacher: "Ust. Ahmad", room: "Ruang 10-A" },
-    { time: "10:15 - 11:30", subject: "Hadits", teacher: "Ust. Khaled", room: "Ruang 10-A" },
-  ],
-  sabtu: [
-    { time: "05:00 - 06:00", subject: "Tahfidz Al-Qur'an", teacher: "Ust. Ahmad Kholid", room: "Masjid", type: "tahfidz" },
-    { time: "07:00 - 08:30", subject: "Biologi", teacher: "Ust. Rina", room: "Lab Bio" },
-    { time: "08:30 - 10:00", subject: "Matematika", teacher: "Ust. Budi", room: "Ruang 10-A" },
-    { time: "10:15 - 11:45", subject: "Kaligrafi", teacher: "Ust. Zaki", room: "Ruang Seni", type: "extracurricular" },
-  ],
-};
 
-const dayLabels: Record<DayKey, string> = {
-  senin: "Senin",
-  selasa: "Selasa",
-  rabu: "Rabu",
-  kamis: "Kamis",
-  jumat: "Jumat",
-  sabtu: "Sabtu",
-};
 
 const typeColors: Record<string, string> = {
   academic: "bg-blue-100 text-blue-700",
@@ -74,18 +15,17 @@ const typeColors: Record<string, string> = {
 };
 
 const StudentSchedule = () => {
-  const days = Object.keys(schedule) as DayKey[];
-  const todayIndex = new Date().getDay();
-  const mappedDay = todayIndex === 0 ? 0 : todayIndex - 1;
-  const [activeDay, setActiveDay] = useState<DayKey>(days[Math.min(mappedDay, 5)]);
+  const { days, byDay, className } = usePortalSchedule();
+  const todayName = ["Ahad", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"][new Date().getDay()];
+  const [activeDay, setActiveDay] = useState<string>(days.includes(todayName) ? todayName : days[0]);
 
-  const items = schedule[activeDay];
+  const items = byDay[activeDay] ?? [];
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
       <div>
         <h2 className="text-base font-bold text-foreground">Jadwal Pelajaran</h2>
-        <p className="text-xs text-muted-foreground">Kelas 10 IPA-A · Semester Genap 2025/2026</p>
+        <p className="text-xs text-muted-foreground">Kelas {className || "-"} · Jadwal pekanan</p>
       </div>
 
       {/* Day Tabs */}
@@ -101,7 +41,7 @@ const StudentSchedule = () => {
                 : "bg-card border text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
-            {dayLabels[day]}
+            {day}
           </button>
         ))}
       </div>
@@ -132,7 +72,7 @@ const StudentSchedule = () => {
       >
         <div className="px-5 py-3.5 border-b">
           <h3 className="text-sm font-semibold text-foreground">
-            Jadwal Hari {dayLabels[activeDay]}
+            Jadwal Hari {activeDay}
           </h3>
         </div>
         <div className="divide-y">

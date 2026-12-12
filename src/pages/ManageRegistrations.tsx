@@ -2,12 +2,12 @@ import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import {
-  Search, Plus, MoreHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2,
-  Filter, Eye, X, Download, Users, UserCheck, UserX, Clock, FileText,
+  Search, Plus, MoreHorizontal, ChevronRight, Pencil, Trash2,
+  Filter, Eye, X, Download, Users, UserCheck, Clock, FileText,
   GraduationCap, Phone, Mail, School, Calendar, CheckCircle2, AlertCircle,
   ClipboardList, ArrowRight, ChevronDown, BarChart3, TrendingUp, User,
-  FileSpreadsheet, ArrowUpRight, ArrowDownRight, XCircle, RefreshCw,
-  Settings2, GripVertical, Palette, type LucideIcon,
+  ArrowUpRight, XCircle, RefreshCw,
+  Settings2, UserPlus, MessageCircle, BadgeCheck, type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +37,17 @@ import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { usePagination } from "@/hooks/use-list-controls";
+import { Paginator } from "@/components/data/ListControls";
+import { useStore } from "@/lib/store";
+import { registrationStore, type RegistrationItem } from "@/data/schoolData";
+import { psbStatusStepsStore } from "@/data/settingsData";
+import { RelatedLink } from "@/components/related/Related";
+import { admissionSettingsStore, outboxStore, registrationAcceptance } from "@/data/admissionData";
+import { withAdmissionDefaults } from "@/lib/admissionSettings";
+import { AcceptStudentDialog } from "@/components/admissions/AcceptStudentDialog";
+import { AdmissionSettingsDialog, OutboxDialog } from "@/components/admissions/AdmissionTools";
+import { usePermissions } from "@/contexts/AuthContext";
 
 // ─── Icon Registry for Steps ───
 const STEP_ICON_OPTIONS: { key: string; icon: LucideIcon }[] = [
@@ -85,25 +96,6 @@ interface StepConfig {
   isFinal?: boolean; // "Tidak Lulus" type — excluded from progress line
 }
 
-interface RegistrationItem {
-  id: string;
-  studentName: string;
-  program: string;
-  wave: string;
-  guardianName: string;
-  guardianPhone: string;
-  guardianEmail: string;
-  prevSchool: string;
-  gender: string;
-  status: string;
-  testScore: number;
-  registeredAt: string;
-  birthDate: string;
-  address: string;
-  documents: { name: string; uploaded: boolean }[];
-  notes: string;
-  paymentStatus: "Lunas" | "Belum Bayar" | "Cicilan";
-}
 
 // ─── Default Steps ───
 const DEFAULT_STEPS: StepConfig[] = [
@@ -115,38 +107,18 @@ const DEFAULT_STEPS: StepConfig[] = [
   { id: "6", status: "Tidak Lulus", iconKey: "XCircle", color: "text-destructive", bgColor: "bg-destructive/10", isFinal: true },
 ];
 
-const loadSteps = (): StepConfig[] => {
-  try {
-    const stored = localStorage.getItem("registration_steps");
-    if (stored) return JSON.parse(stored);
-  } catch {}
-  return DEFAULT_STEPS;
-};
 
 // ─── Mock Data ───
-const initialData: RegistrationItem[] = [
-  { id: "PSB-2026-0001", studentName: "Ahmad Fathir Rahman", program: "Tahfidz Al-Qur'an", wave: "Gelombang 1", guardianName: "H. Rahman Fauzi", guardianPhone: "081234567890", guardianEmail: "rahman@email.com", prevSchool: "SDN 1 Bekasi", gender: "L", status: "Lulus Seleksi", testScore: 88, registeredAt: "2026-01-15", birthDate: "2014-03-12", address: "Jl. Masjid Al-Ikhlas No.5, Bekasi", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: true }], notes: "Hafalan 5 juz", paymentStatus: "Lunas" },
-  { id: "PSB-2026-0002", studentName: "Siti Aisyah Putri", program: "Reguler", wave: "Gelombang 1", guardianName: "Hj. Nurul Hidayah", guardianPhone: "081298765432", guardianEmail: "nurul@email.com", prevSchool: "SD Al-Azhar Cikarang", gender: "P", status: "Lulus Seleksi", testScore: 92, registeredAt: "2026-01-18", birthDate: "2014-07-22", address: "Perum. Graha Indah Blok C-12, Cikarang", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: true }], notes: "", paymentStatus: "Lunas" },
-  { id: "PSB-2026-0003", studentName: "Muhammad Rizki Aditya", program: "Bilingual", wave: "Gelombang 1", guardianName: "Ir. Aditya Pratama", guardianPhone: "081377889900", guardianEmail: "aditya.p@email.com", prevSchool: "SDIT Bina Ilmu", gender: "L", status: "Daftar Ulang", testScore: 85, registeredAt: "2026-01-20", birthDate: "2014-11-05", address: "Jl. Raya Bogor KM.30, Depok", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: false }], notes: "Perlu follow up foto", paymentStatus: "Cicilan" },
-  { id: "PSB-2026-0004", studentName: "Fatimah Az-Zahra", program: "Tahfidz Al-Qur'an", wave: "Gelombang 1", guardianName: "Dr. Zainal Abidin", guardianPhone: "081456123789", guardianEmail: "zainal@email.com", prevSchool: "MI Al-Ikhlas", gender: "P", status: "Menunggu Tes", testScore: 0, registeredAt: "2026-02-01", birthDate: "2014-09-18", address: "Jl. KH. Ahmad Dahlan No.8, Jakarta Selatan", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: true }], notes: "", paymentStatus: "Belum Bayar" },
-  { id: "PSB-2026-0005", studentName: "Abdullah Hakim", program: "STEM & Digital", wave: "Gelombang 2", guardianName: "Bambang Hakim, S.T.", guardianPhone: "081567234890", guardianEmail: "bambang.h@email.com", prevSchool: "SDN 5 Jakarta", gender: "L", status: "Verifikasi Berkas", testScore: 0, registeredAt: "2026-02-10", birthDate: "2014-06-03", address: "Jl. Sudirman No.45, Jakarta Pusat", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: false }, { name: "Foto 3x4", uploaded: false }], notes: "Rapor belum lengkap", paymentStatus: "Belum Bayar" },
-  { id: "PSB-2026-0006", studentName: "Khadijah Amira", program: "Reguler", wave: "Gelombang 1", guardianName: "Siti Maryam", guardianPhone: "081678345901", guardianEmail: "maryam@email.com", prevSchool: "SD Muhammadiyah 3", gender: "P", status: "Tidak Lulus", testScore: 55, registeredAt: "2026-01-22", birthDate: "2014-12-25", address: "Jl. Nusantara No.12, Tangerang", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: true }], notes: "Nilai tes di bawah passing grade", paymentStatus: "Belum Bayar" },
-  { id: "PSB-2026-0007", studentName: "Umar Faruq Hidayat", program: "Tahfidz Al-Qur'an", wave: "Gelombang 2", guardianName: "H. Hidayat, Lc.", guardianPhone: "081789456012", guardianEmail: "hidayat@email.com", prevSchool: "SDIT Harapan", gender: "L", status: "Baru Mendaftar", testScore: 0, registeredAt: "2026-03-01", birthDate: "2015-01-14", address: "Jl. Pesantren No.7, Bogor", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: false }, { name: "Rapor", uploaded: false }, { name: "Foto 3x4", uploaded: false }], notes: "", paymentStatus: "Belum Bayar" },
-  { id: "PSB-2026-0008", studentName: "Zainab Safira", program: "Bilingual", wave: "Gelombang 2", guardianName: "Dra. Safira Wati", guardianPhone: "081890567123", guardianEmail: "safira.w@email.com", prevSchool: "SD Global Islamic", gender: "P", status: "Baru Mendaftar", testScore: 0, registeredAt: "2026-03-05", birthDate: "2014-04-30", address: "Jl. Internasional Raya No.3, Serpong", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: false }, { name: "Foto 3x4", uploaded: false }], notes: "", paymentStatus: "Belum Bayar" },
-  { id: "PSB-2026-0009", studentName: "Bilal Ahmad Syafii", program: "Reguler", wave: "Gelombang 1", guardianName: "Ahmad Syafii, S.Ag.", guardianPhone: "081901678234", guardianEmail: "syafii@email.com", prevSchool: "MI Al-Falah", gender: "L", status: "Lulus Seleksi", testScore: 90, registeredAt: "2026-01-25", birthDate: "2014-08-09", address: "Jl. Masjid Agung No.20, Cirebon", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: true }], notes: "Prestasi juara MTQ tingkat kota", paymentStatus: "Lunas" },
-  { id: "PSB-2026-0010", studentName: "Hafsa Nur Aini", program: "STEM & Digital", wave: "Gelombang 2", guardianName: "Nur Aini, M.Pd.", guardianPhone: "082012789345", guardianEmail: "nuraini@email.com", prevSchool: "SDN 2 Depok", gender: "P", status: "Verifikasi Berkas", testScore: 0, registeredAt: "2026-03-10", birthDate: "2014-10-17", address: "Jl. Margonda Raya No.55, Depok", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: false }], notes: "", paymentStatus: "Belum Bayar" },
-  { id: "PSB-2026-0011", studentName: "Yusuf Iskandar", program: "Tahfidz Al-Qur'an", wave: "Gelombang 1", guardianName: "Iskandar, S.E.", guardianPhone: "082123890456", guardianEmail: "iskandar@email.com", prevSchool: "SD IT Nurul Fikri", gender: "L", status: "Daftar Ulang", testScore: 87, registeredAt: "2026-02-05", birthDate: "2014-05-21", address: "Jl. Pondok Pesantren No.14, Bandung", documents: [{ name: "Akta Kelahiran", uploaded: true }, { name: "Kartu Keluarga", uploaded: true }, { name: "Rapor", uploaded: true }, { name: "Foto 3x4", uploaded: true }], notes: "Sudah bayar DP", paymentStatus: "Cicilan" },
-  { id: "PSB-2026-0012", studentName: "Maryam Azzahra", program: "Reguler", wave: "Gelombang 2", guardianName: "Hj. Azzahra", guardianPhone: "082234901567", guardianEmail: "azzahra@email.com", prevSchool: "SDN 8 Tangerang", gender: "P", status: "Baru Mendaftar", testScore: 0, registeredAt: "2026-03-12", birthDate: "2014-02-28", address: "Jl. Raya Serpong No.88, Tangerang Selatan", documents: [{ name: "Akta Kelahiran", uploaded: false }, { name: "Kartu Keluarga", uploaded: false }, { name: "Rapor", uploaded: false }, { name: "Foto 3x4", uploaded: false }], notes: "", paymentStatus: "Belum Bayar" },
-];
-
-const PAGE_SIZES = [5, 10, 15, 20, 25];
 
 const ManageRegistrations = () => {
-  const [data, setData] = useState<RegistrationItem[]>(initialData);
-  const [steps, setSteps] = useState<StepConfig[]>(loadSteps);
+  const data = useStore(registrationStore);
+  const setData = registrationStore.set;
+  const savedSteps = useStore(psbStatusStepsStore);
+  // The step list loads separately from the registrations; until it arrives (or if it was never saved) use the defaults.
+  const steps = savedSteps.length ? savedSteps : psbStatusStepsStore.initial;
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [programFilter, setProgramFilter] = useState<string>("all");
   const [waveFilter, setWaveFilter] = useState<string>("all");
@@ -159,6 +131,22 @@ const ManageRegistrations = () => {
   const [newStatus, setNewStatus] = useState<string>("Baru Mendaftar");
   const [showFilters, setShowFilters] = useState(false);
   const [editForm, setEditForm] = useState<Partial<RegistrationItem>>({});
+  // Acceptance: the accepted status opens "Terima santri", which creates the santri, accounts, VA and message.
+  const admission = withAdmissionDefaults(useStore(admissionSettingsStore));
+  const outbox = useStore(outboxStore);
+  const pendingMessages = outbox.filter((m) => m.status === "Menunggu" || m.status === "Gagal").length;
+  const { can } = usePermissions();
+  const canManage = can("registrations.manage");
+  const [acceptItem, setAcceptItem] = useState<RegistrationItem | null>(null);
+  const [admissionSettingsOpen, setAdmissionSettingsOpen] = useState(false);
+  const [outboxOpen, setOutboxOpen] = useState(false);
+  /** Accepted statuses that may still need accounts (the configured one, and the steps after it except failures). */
+  const canAccept = (r: RegistrationItem) => {
+    if (registrationAcceptance(r)) return false;
+    const at = steps.findIndex((st) => st.status === admission.acceptedStatus);
+    const idx = steps.findIndex((st) => st.status === r.status);
+    return at >= 0 && idx >= at && !steps[idx]?.isFinal;
+  };
 
   // Step editor state
   const [stepEditorOpen, setStepEditorOpen] = useState(false);
@@ -166,8 +154,7 @@ const ManageRegistrations = () => {
   const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
 
   const saveSteps = (newSteps: StepConfig[]) => {
-    setSteps(newSteps);
-    localStorage.setItem("registration_steps", JSON.stringify(newSteps));
+    psbStatusStepsStore.set(newSteps);
   };
 
   const getStepConfig = (status: string) => steps.find(s => s.status === status) || steps[0];
@@ -201,17 +188,27 @@ const ManageRegistrations = () => {
         d.guardianPhone.includes(q)
       );
     }
+    if (dateFrom) result = result.filter(d => d.registeredAt.slice(0, 10) >= dateFrom);
+    if (dateTo) result = result.filter(d => d.registeredAt.slice(0, 10) <= dateTo);
     return result;
-  }, [data, statusFilter, programFilter, waveFilter, genderFilter, search]);
+  }, [data, statusFilter, programFilter, waveFilter, genderFilter, search, dateFrom, dateTo]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const pager = usePagination(filtered);
+  const paginated = pager.pageRows;
+  const setPage = pager.setPage;
   const programs = [...new Set(data.map(d => d.program))];
   const waves = [...new Set(data.map(d => d.wave))];
 
   // ─── Actions ───
   const handleStatusChange = () => {
     if (!statusChangeItem) return;
+    // Accepting is done by the server in one step (accounts, NIS, VA), never by just changing the label.
+    if (newStatus === admission.acceptedStatus && !registrationAcceptance(statusChangeItem)) {
+      setAcceptItem(statusChangeItem);
+      setStatusChangeItem(null);
+      setDetailItem(null);
+      return;
+    }
     setData(prev => prev.map(d => d.id === statusChangeItem.id ? { ...d, status: newStatus } : d));
     toast.success(`Status ${statusChangeItem.studentName} diubah → ${newStatus}`, { duration: 4000 });
     setStatusChangeItem(null);
@@ -310,6 +307,16 @@ const ManageRegistrations = () => {
             <p className="text-sm text-muted-foreground mt-1">Kelola seluruh proses penerimaan santri baru secara terpusat</p>
           </div>
           <div className="flex items-center gap-2">
+            {canManage && (
+              <Button variant={pendingMessages ? "default" : "outline"} size="sm" onClick={() => setOutboxOpen(true)} className="gap-1.5">
+                <MessageCircle className="h-4 w-4" aria-hidden="true" /> Kotak keluar{pendingMessages > 0 && <span className="rounded-full bg-background/20 px-1.5 text-xs font-semibold">{pendingMessages}</span>}
+              </Button>
+            )}
+            {canManage && (
+              <Button variant="outline" size="sm" onClick={() => setAdmissionSettingsOpen(true)} className="gap-1.5">
+                <UserPlus className="h-4 w-4" aria-hidden="true" /> Pengaturan penerimaan
+              </Button>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="outline" size="sm" onClick={openStepEditor}>
@@ -402,7 +409,7 @@ const ManageRegistrations = () => {
         <Card className="border shadow-sm overflow-hidden">
           <CardContent className="p-0">
             <div className="flex flex-wrap">
-              {steps.map(({ id, status, iconKey, color, bgColor }, idx) => {
+              {steps.map(({ id, status, iconKey, color, bgColor }) => {
                 const Icon = getIconByKey(iconKey);
                 const count = stats.byStatus[status] || 0;
                 const isActive = statusFilter === status;
@@ -498,9 +505,9 @@ const ManageRegistrations = () => {
             >
               <Filter className="h-4 w-4 mr-1.5" />
               Filter
-              {(programFilter !== "all" || waveFilter !== "all" || genderFilter !== "all") && (
+              {(programFilter !== "all" || waveFilter !== "all" || genderFilter !== "all" || dateFrom || dateTo) && (
                 <Badge variant="secondary" className="ml-1.5 h-4 w-4 p-0 flex items-center justify-center text-[10px]">
-                  {[programFilter, waveFilter, genderFilter].filter(f => f !== "all").length}
+                  {[programFilter, waveFilter, genderFilter].filter(f => f !== "all").length + (dateFrom || dateTo ? 1 : 0)}
                 </Badge>
               )}
             </Button>
@@ -540,12 +547,18 @@ const ManageRegistrations = () => {
                       <SelectItem value="P">Perempuan</SelectItem>
                     </SelectContent>
                   </Select>
-                  {(programFilter !== "all" || waveFilter !== "all" || genderFilter !== "all" || statusFilter !== "all") && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-muted-foreground">Tgl daftar</span>
+                    <Input type="date" className="h-8 w-[140px] text-xs" value={dateFrom} onChange={e => setDateFrom(e.target.value)} aria-label="Daftar dari" />
+                    <span className="text-xs text-muted-foreground">–</span>
+                    <Input type="date" className="h-8 w-[140px] text-xs" value={dateTo} min={dateFrom || undefined} onChange={e => setDateTo(e.target.value)} aria-label="Daftar sampai" />
+                  </div>
+                  {(programFilter !== "all" || waveFilter !== "all" || genderFilter !== "all" || statusFilter !== "all" || dateFrom || dateTo) && (
                     <Button
                       variant="ghost"
                       size="sm"
                       className="h-8 text-xs text-destructive hover:text-destructive"
-                      onClick={() => { setProgramFilter("all"); setWaveFilter("all"); setGenderFilter("all"); setStatusFilter("all"); setPage(1); }}
+                      onClick={() => { setProgramFilter("all"); setWaveFilter("all"); setGenderFilter("all"); setStatusFilter("all"); setDateFrom(""); setDateTo(""); setPage(1); }}
                     >
                       <X className="h-3 w-3 mr-1" /> Reset
                     </Button>
@@ -586,7 +599,6 @@ const ManageRegistrations = () => {
                 ) : paginated.map((item) => {
                   const docProgress = getDocumentProgress(item);
                   const statusConf = getStepConfig(item.status);
-                  const StatusIcon = getIconByKey(statusConf.iconKey);
                   return (
                     <TableRow
                       key={item.id}
@@ -638,12 +650,21 @@ const ManageRegistrations = () => {
                         <Badge className={cn("text-[11px] border-0 font-medium", statusConf.bgColor, statusConf.color)}>
                           {item.status}
                         </Badge>
+                        {registrationAcceptance(item) ? (
+                          <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-success">
+                            <BadgeCheck className="h-3 w-3" aria-hidden="true" /> NIS {registrationAcceptance(item)!.nis}
+                          </span>
+                        ) : canAccept(item) && canManage ? (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setAcceptItem(item); }} className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
+                            <UserPlus className="h-3 w-3" aria-hidden="true" /> Terima &amp; buat akun
+                          </button>
+                        ) : null}
                       </TableCell>
                       <TableCell onClick={e => e.stopPropagation()}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <MoreHorizontal className="h-4 w-4" />
+                            <Button variant="ghost" size="sm" className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity" aria-label="Aksi pendaftaran">
+                              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44">
@@ -671,30 +692,7 @@ const ManageRegistrations = () => {
             </Table>
           </div>
 
-          {/* Pagination */}
-          <div className="flex items-center justify-between px-4 py-3 border-t bg-muted/20">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Tampilkan</span>
-              <Select value={String(pageSize)} onValueChange={v => { setPageSize(Number(v)); setPage(1); }}>
-                <SelectTrigger className="w-[65px] h-7 text-xs"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {PAGE_SIZES.map(s => <SelectItem key={s} value={String(s)}>{s}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <span className="text-xs text-muted-foreground">per halaman</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={page === 1} onClick={() => setPage(p => p - 1)}>
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="text-xs text-muted-foreground px-2">
-                {page} / {totalPages}
-              </span>
-              <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={page === totalPages} onClick={() => setPage(p => p + 1)}>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
+          <Paginator state={pager} unit="pendaftar" />
         </Card>
 
         {/* ════════════════ Detail Side Panel — Dynamic Steps ════════════════ */}
@@ -854,6 +852,35 @@ const ManageRegistrations = () => {
                       )}
                     </div>
 
+                    {/* Acceptance: accounts, NIS and VA */}
+                    {registrationAcceptance(detailItem) ? (() => {
+                      const acc = registrationAcceptance(detailItem)!;
+                      return (
+                        <div className="rounded-xl border border-success/30 bg-success/[0.06] p-4">
+                          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><BadgeCheck className="h-4 w-4 text-success" aria-hidden="true" /> Diterima sebagai santri</h3>
+                          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                            <div><dt className="text-muted-foreground">NIS · akun santri</dt><dd className="font-mono font-semibold">{acc.nis}</dd></div>
+                            <div><dt className="text-muted-foreground">Akun wali</dt><dd className="font-mono font-semibold">{acc.guardianLogin}</dd></div>
+                            <div><dt className="text-muted-foreground">Virtual Account</dt><dd className="font-mono font-semibold">{acc.vaNumber ? `${acc.vaBank} ${acc.vaNumber}` : "-"}</dd></div>
+                            <div><dt className="text-muted-foreground">Oleh</dt><dd>{acc.by} · {new Date(acc.at).toLocaleDateString("id-ID", { dateStyle: "medium" })}</dd></div>
+                          </dl>
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {can("students.view") && <RelatedLink to={`/students?detail=${encodeURIComponent(acc.nis)}`}>Data santri</RelatedLink>}
+                            {can("guardians.view") && acc.guardianId && <RelatedLink to={`/guardians?detail=${encodeURIComponent(acc.guardianId!)}`}>Data wali</RelatedLink>}
+                            {can("bills.view") && <RelatedLink to={`/bills?q=${encodeURIComponent(acc.nis)}`}>Tagihan</RelatedLink>}
+                            {canManage && <Button type="button" variant="outline" size="sm" className="h-8 px-2.5 text-xs" onClick={() => setOutboxOpen(true)}>Pesan WhatsApp</Button>}
+                          </div>
+                        </div>
+                      );
+                    })() : canAccept(detailItem) && canManage ? (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+                        <p className="text-xs text-foreground/80">Sudah lulus seleksi, tetapi akun santri, wali dan VA belum dibuat.</p>
+                        <Button size="sm" className="h-8 shrink-0 gap-1.5 text-xs" onClick={() => { setAcceptItem(detailItem); setDetailItem(null); }}>
+                          <UserPlus className="h-3.5 w-3.5" aria-hidden="true" /> Terima &amp; buat akun
+                        </Button>
+                      </div>
+                    ) : null}
+
                     {/* Actions */}
                     <div className="flex items-center gap-2 pt-2">
                       <Button size="sm" className="h-8 text-xs" onClick={() => { setStatusChangeItem(detailItem); setNewStatus(detailItem.status); }}>
@@ -872,6 +899,10 @@ const ManageRegistrations = () => {
             })()}
           </DialogContent>
         </Dialog>
+
+        <AcceptStudentDialog registration={acceptItem} onClose={() => setAcceptItem(null)} />
+        <AdmissionSettingsDialog open={admissionSettingsOpen} onOpenChange={setAdmissionSettingsOpen} statuses={steps.filter((st) => !st.isFinal).map((st) => st.status)} />
+        <OutboxDialog open={outboxOpen} onOpenChange={setOutboxOpen} />
 
         {/* ════════════════ Status Change Dialog — Dynamic ════════════════ */}
         <Dialog open={!!statusChangeItem} onOpenChange={open => { if (!open) setStatusChangeItem(null); }}>
@@ -903,9 +934,14 @@ const ManageRegistrations = () => {
                 );
               })}
             </div>
+            {newStatus === admission.acceptedStatus && statusChangeItem && !registrationAcceptance(statusChangeItem) && (
+              <p className="rounded-lg bg-primary/5 p-3 text-xs text-foreground/80">Status ini membuat akun santri, akun wali, NIS dan virtual account. Anda akan memilih kelas dan kamar dulu.</p>
+            )}
             <DialogFooter>
               <Button variant="outline" size="sm" onClick={() => setStatusChangeItem(null)}>Batal</Button>
-              <Button size="sm" onClick={handleStatusChange} disabled={statusChangeItem?.status === newStatus}>Simpan</Button>
+              <Button size="sm" onClick={handleStatusChange} disabled={statusChangeItem?.status === newStatus}>
+                {newStatus === admission.acceptedStatus && statusChangeItem && !registrationAcceptance(statusChangeItem) ? "Lanjut: terima santri" : "Simpan"}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

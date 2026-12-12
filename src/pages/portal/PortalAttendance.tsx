@@ -1,28 +1,11 @@
 import { motion } from "framer-motion";
 import { CheckCircle2, XCircle, AlertCircle, Clock } from "lucide-react";
+import { DataList } from "@/components/kit";
+import { usePortalAttendance } from "@/hooks/use-portal-data";
 
 type Status = "hadir" | "sakit" | "izin" | "alpa";
 
-interface AttendanceRecord {
-  date: string;
-  day: string;
-  status: Status;
-  session: string;
-  note?: string;
-}
 
-const records: AttendanceRecord[] = [
-  { date: "7 Mar 2026", day: "Sabtu", status: "hadir", session: "Pagi & Siang" },
-  { date: "6 Mar 2026", day: "Jumat", status: "hadir", session: "Pagi & Siang" },
-  { date: "5 Mar 2026", day: "Kamis", status: "sakit", session: "Pagi", note: "Demam - laporan klinik" },
-  { date: "4 Mar 2026", day: "Rabu", status: "sakit", session: "Pagi & Siang", note: "Demam - laporan klinik" },
-  { date: "3 Mar 2026", day: "Selasa", status: "hadir", session: "Pagi & Siang" },
-  { date: "2 Mar 2026", day: "Senin", status: "hadir", session: "Pagi & Siang" },
-  { date: "28 Feb 2026", day: "Jumat", status: "izin", session: "Siang", note: "Keperluan keluarga" },
-  { date: "27 Feb 2026", day: "Kamis", status: "hadir", session: "Pagi & Siang" },
-  { date: "26 Feb 2026", day: "Rabu", status: "hadir", session: "Pagi & Siang" },
-  { date: "25 Feb 2026", day: "Selasa", status: "alpa", session: "Pagi" },
-];
 
 const statusConfig: Record<Status, { icon: React.ElementType; label: string; color: string; bg: string }> = {
   hadir: { icon: CheckCircle2, label: "Hadir", color: "text-green-600", bg: "bg-green-100 text-green-700" },
@@ -32,8 +15,9 @@ const statusConfig: Record<Status, { icon: React.ElementType; label: string; col
 };
 
 const PortalAttendance = () => {
+  const records = usePortalAttendance();
   const hadir = records.filter(r => r.status === "hadir").length;
-  const percentage = Math.round((hadir / records.length) * 100);
+  const percentage = records.length ? Math.round((hadir / records.length) * 100) : 0;
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
@@ -81,8 +65,20 @@ const PortalAttendance = () => {
         <div className="px-5 py-3.5 border-b">
           <h3 className="text-sm font-semibold text-foreground">Riwayat Kehadiran</h3>
         </div>
-        <div className="divide-y">
-          {records.map((record) => {
+        <DataList
+          rows={records}
+          unit="hari"
+          filter={{
+            search: (r) => `${r.date} ${r.day} ${r.note ?? ""}`,
+            searchPlaceholder: "Cari tanggal / catatan...",
+            filters: [
+              { key: "status", label: "Status", get: (r) => r.status },
+              { key: "month", label: "Bulan", get: (r) => r.date.split(" ").slice(1).join(" ") },
+              { key: "day", label: "Hari", get: (r) => r.day },
+              { key: "session", label: "Sesi", get: (r) => r.session },
+            ],
+          }}
+          render={(record) => {
             const cfg = statusConfig[record.status];
             return (
               <div key={record.date} className="flex items-center px-5 py-3.5 gap-4">
@@ -99,8 +95,8 @@ const PortalAttendance = () => {
                 </span>
               </div>
             );
-          })}
-        </div>
+          }}
+        />
       </div>
     </motion.div>
   );

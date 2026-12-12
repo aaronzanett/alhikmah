@@ -1,24 +1,10 @@
-import { CrudPage, ExcelConfig } from "@/components/CrudPage";
+import { CrudPage, type ExcelConfig } from "@/components/CrudPage";
+import { useStore } from "@/lib/store";
+import { guardianStore, useBranchOptions, type GuardianRow } from "@/data/schoolData";
+import { GuardianChildren } from "@/components/related/Related";
 
-const mockGuardians = [
-  { id: "WL001", name: "Hasan Abdullah", phone: "081234567890", email: "hasan@email.com", address: "Bandung", children: "Ahmad Fauzi" },
-  { id: "WL002", name: "Aminah Sari", phone: "081298765432", email: "aminah@email.com", address: "Garut", children: "Siti Aisyah" },
-  { id: "WL003", name: "Rizki Pratama", phone: "081345678901", email: "rizki.p@email.com", address: "Bandung", children: "Muhammad Rizki" },
-  { id: "WL004", name: "Fatimah Wati", phone: "081456789012", email: "fatimah.w@email.com", address: "Tasikmalaya", children: "Fatimah Zahra" },
-  { id: "WL005", name: "Umar Bakri", phone: "081567890123", email: "umar.b@email.com", address: "Garut", children: "Umar Hadi" },
-  { id: "WL006", name: "Nurul Hidayah", phone: "081678901234", email: "nurul.h@email.com", address: "Bandung", children: "Khadijah Nur" },
-  { id: "WL007", name: "Mahmud Salim", phone: "081789012345", email: "mahmud.s@email.com", address: "Tasikmalaya", children: "Ibrahim Malik" },
-  { id: "WL008", name: "Zahra Amalia", phone: "081890123456", email: "zahra.a@email.com", address: "Bandung", children: "Aisyah Putri" },
-  { id: "WL009", name: "Syafii Hendra", phone: "081901234567", email: "syafii@email.com", address: "Garut", children: "Zainab Amira" },
-  { id: "WL010", name: "Khadijah Dewi", phone: "082012345678", email: "khadijah.d@email.com", address: "Bandung", children: "Yusuf Rahman" },
-  { id: "WL011", name: "Akbar Maulana", phone: "082123456789", email: "akbar.m@email.com", address: "Tasikmalaya", children: "Halimah Sadia" },
-  { id: "WL012", name: "Rina Sulastri", phone: "082234567890", email: "rina.s@email.com", address: "Garut", children: "Bilal Hakim" },
-  { id: "WL013", name: "Dedi Kurniawan", phone: "082345678901", email: "dedi.k@email.com", address: "Bandung", children: "Ruqayyah Hasan" },
-  { id: "WL014", name: "Siti Mariam", phone: "082456789012", email: "siti.m@email.com", address: "Tasikmalaya", children: "Hamzah Ridwan" },
-  { id: "WL015", name: "Lukman Hakim", phone: "082567890123", email: "lukman.h@email.com", address: "Bandung", children: "Maryam Azzahra" },
-];
 
-type Guardian = typeof mockGuardians[0];
+type Guardian = GuardianRow;
 
 const excelConfig: ExcelConfig<Guardian> = {
   enabled: true,
@@ -43,34 +29,52 @@ const excelConfig: ExcelConfig<Guardian> = {
   fileName: "data-wali",
 };
 
-const Guardians = () => (
+const Guardians = () => {
+  const guardians = useStore(guardianStore);
+  const branchOptions = useBranchOptions();
+  return (
   <CrudPage<Guardian>
     title="Wali Santri / Guardians"
     subtitle="Kelola data wali santri"
     idKey="id"
     searchPlaceholder="Cari wali... / Search guardians..."
-    searchKeys={["name", "phone", "children"]}
+    searchKeys={["name", "phone", "email", "children"]}
     addLabel="Tambah Wali"
-    initialData={mockGuardians}
+    initialData={guardians}
+    onDataChange={(rows) => guardianStore.set(rows)}
+    branchKey="branch"
     excelConfig={excelConfig}
     filters={[
-      { key: "address", label: "Kota", options: [{ value: "Bandung", label: "Bandung" }, { value: "Garut", label: "Garut" }, { value: "Tasikmalaya", label: "Tasikmalaya" }] },
+      { key: "branch", label: "Cabang" },
+      { key: "address", label: "Kota" },
     ]}
     columns={[
       { key: "name", label: "Nama / Name", className: "font-medium" },
-      { key: "phone", label: "Telepon / Phone" },
-      { key: "email", label: "Email" },
+      { key: "phone", label: "Telepon / Phone", className: "font-mono text-xs" },
+      { key: "email", label: "Email", className: "text-xs" },
       { key: "address", label: "Alamat / Address" },
       { key: "children", label: "Anak / Children" },
+      { key: "branch", label: "Cabang", className: "text-xs" },
     ]}
+    detailTitle={(g) => `Wali: ${g.name}`}
+    detailFields={[
+      { key: "name", label: "Nama" },
+      { key: "phone", label: "Telepon" },
+      { key: "email", label: "Email" },
+      { key: "branch", label: "Cabang" },
+      { key: "address", label: "Alamat", type: "long-text" },
+    ]}
+    detailExtra={(g) => <GuardianChildren guardian={g} />}
     formFields={[
       { key: "name", label: "Nama Lengkap / Full Name", type: "text", placeholder: "Nama wali" },
       { key: "phone", label: "No. Telepon / Phone", type: "text", placeholder: "08xxxxxxxxxx" },
       { key: "email", label: "Email", type: "text", placeholder: "email@contoh.com" },
       { key: "address", label: "Alamat / Address", type: "textarea", placeholder: "Alamat lengkap" },
       { key: "children", label: "Anak / Children", type: "text", placeholder: "Nama santri" },
+      { key: "branch", label: "Cabang / Branch", type: "select", options: branchOptions },
     ]}
   />
-);
+  );
+};
 
 export default Guardians;

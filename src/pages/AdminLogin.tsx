@@ -1,123 +1,81 @@
-import { motion } from "framer-motion";
 import { useState } from "react";
-import { Eye, EyeOff, ShieldCheck, ArrowLeft, ChevronDown } from "lucide-react";
+import { ShieldCheck, ArrowLeft } from "lucide-react";
+import { FormField } from "@/components/forms/FormField";
+import { emailError, focusFirstError, isValid, requiredError, type FieldErrors } from "@/lib/validation";
 import { Button } from "@/components/ui/button";
 import { useNavigate, Link } from "react-router-dom";
-import { useAuth, mockUsers } from "@/contexts/AuthContext";
-import { UserRole, roleDisplayNames } from "@/types/auth";
+import { useAuth } from "@/contexts/AuthContext";
+import { roleDisplayNames } from "@/types/auth";
 import { useToast } from "@/hooks/use-toast";
 import { LogoBrand } from "@/components/LogoBrand";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { AuthMobileGreeting, AuthWelcomePanel } from "@/components/auth/AuthWelcomePanel";
+import { LoginError, DevAccountsHint } from "@/components/auth/LoginFeedback";
 
-// Admin roles that can login through this page
-const adminRoles: UserRole[] = [
-  'super_admin',
-  'branch_admin',
-  'treasurer',
-  'academic_staff',
-  'dormitory_supervisor',
-];
+/** Staggered entrance delay for a block of the form column. */
+const rise = (ms: number) => ({ "--rise-delay": `${ms}ms` }) as React.CSSProperties;
 
 const AdminLogin = () => {
-  const [showPassword, setShowPassword] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<UserRole>('super_admin');
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const navigate = useNavigate();
   const { login } = useAuth();
   const { toast } = useToast();
 
-  const handleLogin = (e: React.FormEvent) => {
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors<"email" | "password">>({});
+  const [attempted, setAttempted] = useState(false);
+  const checkEmail = (v: string) => emailError(v);
+  const checkPassword = (v: string) => requiredError(v, "Masukkan kata sandi.");
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // For demo: login with selected role
-    const user = mockUsers[selectedRole];
-    if (user) {
-      login(user);
+    setError(null);
+    setAttempted(true);
+    const errors = { email: checkEmail(email) ?? undefined, password: checkPassword(password) ?? undefined };
+    setFieldErrors(errors);
+    if (!isValid(errors)) {
+      focusFirstError(errors, { email: "admin-email", password: "admin-password" }, ["email", "password"]);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const user = await login(email, password, "staff");
       toast({
-        title: "Berhasil masuk / Login successful",
+        title: "Berhasil masuk",
         description: `Selamat datang, ${user.name} (${roleDisplayNames[user.role].id})`,
       });
       navigate("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal masuk.");
+      setSubmitting(false);
     }
   };
 
   return (
     <div className="min-h-screen flex">
-      {/* Left panel */}
-      <div className="hidden lg:flex lg:w-1/2 gradient-primary flex-col justify-between p-10">
-        <Link to="/" className="flex items-center gap-3">
-          <LogoBrand size="lg" className="[&_span]:text-primary-foreground [&_.text-foreground]:text-primary-foreground [&_.text-muted-foreground]:text-primary-foreground/70" />
-        </Link>
-        <div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="mb-6 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/80"
-          >
-            <ShieldCheck className="h-8 w-8 text-primary-foreground" />
-          </motion.div>
-          <motion.h2
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="text-3xl font-bold text-primary-foreground leading-tight mb-4 font-display"
-          >
-            Portal Administrator
-          </motion.h2>
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="text-primary-foreground/70 text-sm max-w-md"
-          >
-            Akses penuh untuk mengelola seluruh sistem pesantren. Hanya untuk administrator resmi.
-          </motion.p>
-          
-          {/* Role descriptions */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.5 }}
-            className="mt-8 space-y-2 text-xs text-primary-foreground/60"
-          >
-            <p><span className="text-primary-foreground/80 font-medium">Super Admin:</span> Akses penuh ke seluruh sistem</p>
-            <p><span className="text-primary-foreground/80 font-medium">Admin Cabang:</span> Kelola data santri & operasional cabang</p>
-            <p><span className="text-primary-foreground/80 font-medium">Bendahara:</span> Kelola tagihan, pembayaran & keuangan</p>
-            <p><span className="text-primary-foreground/80 font-medium">Staff Akademik:</span> Kelola nilai, absensi & jadwal</p>
-            <p><span className="text-primary-foreground/80 font-medium">Musyrif:</span> Kelola kamar & kegiatan asrama</p>
-          </motion.div>
-        </div>
-        <p className="text-primary-foreground/40 text-xs">© 2026 BoardingCore. All rights reserved.</p>
-      </div>
+      <AuthWelcomePanel audience={"staff"} />
 
       {/* Right panel */}
-      <div className="flex-1 flex items-center justify-center p-6 bg-background">
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="w-full max-w-sm"
+      <div className="relative flex-1 flex items-center justify-center bg-background px-6 pb-10 pt-20 lg:py-6">
+        <Link
+          to="/"
+          style={{ "--rise-delay": "350ms" } as React.CSSProperties}
+          className="auth-fade absolute left-4 top-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:left-6 sm:top-6"
         >
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Kembali ke Beranda
-          </Link>
-
-          <div className="lg:hidden mb-6">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Kembali ke Beranda
+        </Link>
+        <div className="w-full max-w-sm">
+          <div className="auth-rise lg:hidden mb-6">
             <LogoBrand size="md" />
           </div>
+          <div className="auth-rise" style={rise(60)}>
+            <AuthMobileGreeting />
+          </div>
 
-          <div className="flex items-center gap-3 mb-6">
+          <div className="auth-rise flex items-center gap-3 mb-6" style={rise(140)}>
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary/80">
               <ShieldCheck className="h-5 w-5 text-primary-foreground" />
             </div>
@@ -127,55 +85,35 @@ const AdminLogin = () => {
             </div>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            {/* Role Selector */}
-            <div>
-              <label className="text-xs font-medium text-muted-foreground mb-1.5 block">
-                Peran / Role
-              </label>
-              <Select value={selectedRole} onValueChange={(v) => setSelectedRole(v as UserRole)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Pilih peran" />
-                </SelectTrigger>
-                <SelectContent>
-                  {adminRoles.map((role) => (
-                    <SelectItem key={role} value={role}>
-                      {roleDisplayNames[role].id} / {roleDisplayNames[role].en}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Email</label>
-              <input
-                type="email"
-                placeholder="admin@pesantren.id"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border bg-card px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Kata Sandi</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-lg border bg-card px-4 py-2.5 pr-10 text-sm outline-none focus:ring-2 focus:ring-ring"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
+          <form onSubmit={handleLogin} noValidate className="auth-rise space-y-4" style={rise(220)}>
+            <LoginError message={error} />
+            <FormField
+              id="admin-email"
+              label="Email"
+              type="email"
+              inputMode="email"
+              autoComplete="username"
+              placeholder="admin@pesantren.id"
+              value={email}
+              error={fieldErrors.email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (attempted) setFieldErrors((f) => ({ ...f, email: checkEmail(e.target.value) ?? undefined }));
+              }}
+            />
+            <FormField
+              id="admin-password"
+              label="Kata Sandi"
+              revealable
+              autoComplete="current-password"
+              placeholder="••••••••"
+              value={password}
+              error={fieldErrors.password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (attempted) setFieldErrors((f) => ({ ...f, password: checkPassword(e.target.value) ?? undefined }));
+              }}
+            />
 
             <div className="flex items-center justify-between text-xs">
               <label className="flex items-center gap-2 text-muted-foreground cursor-pointer">
@@ -185,21 +123,19 @@ const AdminLogin = () => {
               <a href="#" className="text-primary font-medium hover:underline">Lupa sandi?</a>
             </div>
 
-            <Button type="submit" className="w-full">
-              Masuk sebagai {roleDisplayNames[selectedRole].id}
+            <Button type="submit" className="w-full" disabled={submitting}>
+              {submitting ? "Memeriksa…" : "Masuk"}
             </Button>
           </form>
 
-          <div className="mt-6 p-3 rounded-lg bg-muted/50 border">
-            <p className="text-xs text-muted-foreground text-center">
-              <span className="font-medium text-foreground">Demo Mode:</span> Pilih role dan klik masuk untuk mencoba akses berdasarkan peran.
-            </p>
+          <div className="auth-rise" style={rise(300)}>
+            <DevAccountsHint portal="staff" />
           </div>
 
-          <p className="text-xs text-center text-muted-foreground mt-4">
+          <p className="auth-fade text-xs text-center text-muted-foreground mt-4" style={rise(420)}>
             Hubungi super admin jika Anda belum memiliki akun administrator.
           </p>
-        </motion.div>
+        </div>
       </div>
     </div>
   );

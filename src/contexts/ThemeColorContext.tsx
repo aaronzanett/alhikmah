@@ -1,4 +1,6 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { useStore } from "@/lib/store";
+import { rememberSetting, siteThemeStore } from "@/data/settingsData";
 
 export interface ThemePreset {
   id: string;
@@ -120,11 +122,12 @@ function applyCSS(preset: ThemePreset) {
 }
 
 function hslStringFromHex(hex: string): string {
-  let r = parseInt(hex.slice(1, 3), 16) / 255;
-  let g = parseInt(hex.slice(3, 5), 16) / 255;
-  let b = parseInt(hex.slice(5, 7), 16) / 255;
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  let h = 0, s = 0, l = (max + min) / 2;
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
   if (max !== min) {
     const d = max - min;
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
@@ -154,43 +157,34 @@ function makeCustomPreset(hex: string): ThemePreset {
   };
 }
 
+/** The site colour is stored in the database (Admin › Pengaturan › Sistem) and applied for every visitor. */
 export function ThemeColorProvider({ children }: { children: ReactNode }) {
-  const [activeTheme, setActiveTheme] = useState(() => localStorage.getItem('theme_color_id') || 'green');
-  const [customColor, setCustomColorState] = useState(() => localStorage.getItem('theme_custom_hex') || '#2d6b4f');
+  const theme = useStore(siteThemeStore);
+  const activeTheme = theme.themeId;
+  const customColor = theme.customHex;
 
   useEffect(() => {
-    // Apply saved theme on mount
-    if (activeTheme === 'custom') {
+    // Keep CSS variables in sync with the active theme (runs on mount and on change)
+    if (activeTheme === "custom") {
       applyCSS(makeCustomPreset(customColor));
     } else {
-      const preset = themePresets.find(t => t.id === activeTheme);
+      const preset = themePresets.find((t) => t.id === activeTheme);
       if (preset) applyCSS(preset);
     }
-  }, []);
+    rememberSetting("site_theme", theme);
+  }, [activeTheme, customColor, theme]);
 
   const applyTheme = (themeId: string, customHex?: string) => {
-    if (themeId === 'custom' && customHex) {
-      applyCSS(makeCustomPreset(customHex));
-      localStorage.setItem('theme_color_id', 'custom');
-      localStorage.setItem('theme_custom_hex', customHex);
-      setActiveTheme('custom');
-      setCustomColorState(customHex);
-    } else {
-      const preset = themePresets.find(t => t.id === themeId);
-      if (preset) {
-        applyCSS(preset);
-        localStorage.setItem('theme_color_id', themeId);
-        setActiveTheme(themeId);
-      }
-    }
+    if (themeId === "custom" && customHex) siteThemeStore.set({ themeId: "custom", customHex });
+    else if (themePresets.some((t) => t.id === themeId)) siteThemeStore.set((prev) => ({ ...prev, themeId }));
   };
 
   return (
     <ThemeColorContext.Provider value={{
       activeTheme,
       customColor,
-      setTheme: setActiveTheme,
-      setCustomColor: setCustomColorState,
+      setTheme: (themeId: string) => siteThemeStore.set((prev) => ({ ...prev, themeId })),
+      setCustomColor: (customHex: string) => siteThemeStore.set((prev) => ({ ...prev, customHex })),
       applyTheme,
     }}>
       {children}

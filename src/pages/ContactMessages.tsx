@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Search, ChevronLeft, ChevronRight, Eye, Trash2, Mail, MailOpen, Calendar, User, Filter } from "lucide-react";
+import { Search, Eye, Trash2, Mail, MailOpen, Calendar, User, Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -17,40 +17,22 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { usePagination } from "@/hooks/use-list-controls";
+import { Paginator } from "@/components/data/ListControls";
+import { Input } from "@/components/ui/input";
+import { useStore } from "@/lib/store";
+import { contactMessageStore, type ContactMessage as Message } from "@/data/schoolData";
 
-interface Message {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  subject: string;
-  message: string;
-  date: string;
-  status: "Belum Dibaca" | "Dibaca";
-}
 
-const initialMessages: Message[] = [
-  { id: "M001", name: "Ahmad Fadillah", email: "ahmad@email.com", phone: "081234567890", subject: "Informasi Pendaftaran", message: "Assalamu'alaikum, saya ingin bertanya mengenai pendaftaran santri baru untuk tahun ajaran 2026/2027. Apakah masih ada kuota untuk jenjang MTs? Mohon informasi lengkap mengenai persyaratan dan biaya pendaftaran. Jazakallahu khairan.", date: "2026-03-08", status: "Belum Dibaca" },
-  { id: "M002", name: "Siti Nurhaliza", email: "siti.nur@email.com", phone: "087654321098", subject: "Kunjungan Pesantren", message: "Assalamu'alaikum, kami sekeluarga ingin berkunjung ke pesantren untuk melihat langsung fasilitas dan kegiatan santri. Apakah ada jadwal kunjungan yang bisa kami ikuti? Terima kasih.", date: "2026-03-07", status: "Belum Dibaca" },
-  { id: "M003", name: "H. Ridwan Kamil", email: "ridwan@email.com", phone: "085678901234", subject: "Kerja Sama Pendidikan", message: "Assalamu'alaikum, saya dari Yayasan Pendidikan Amanah ingin menawarkan kerja sama dalam bidang pengembangan kurikulum digital. Mohon bisa dihubungkan dengan pihak yang berwenang. Wassalam.", date: "2026-03-06", status: "Dibaca" },
-  { id: "M004", name: "Fatimah Zahra", email: "fatimah.z@email.com", phone: "089012345678", subject: "Beasiswa Santri", message: "Assalamu'alaikum, apakah pesantren menyediakan program beasiswa untuk santri kurang mampu? Anak saya berprestasi di sekolah dan ingin melanjutkan pendidikan di pesantren. Mohon informasinya.", date: "2026-03-05", status: "Dibaca" },
-  { id: "M005", name: "Usman Hakim", email: "usman.h@email.com", phone: "081345678901", subject: "Program Tahfidz", message: "Assalamu'alaikum, saya ingin mengetahui lebih detail tentang program tahfidz Al-Qur'an di pesantren. Berapa lama waktu yang dibutuhkan untuk menyelesaikan hafalan 30 juz? Syukron.", date: "2026-03-04", status: "Dibaca" },
-  { id: "M006", name: "Aisyah Putri", email: "aisyah@email.com", phone: "082456789012", subject: "Fasilitas Asrama Putri", message: "Assalamu'alaikum, saya ingin bertanya mengenai fasilitas asrama putri. Apakah sudah tersedia asrama baru yang ber-AC? Mohon informasinya. Terima kasih.", date: "2026-03-03", status: "Belum Dibaca" },
-  { id: "M007", name: "Bambang Sutrisno", email: "bambang.s@email.com", phone: "081567890123", subject: "Informasi Pendaftaran", message: "Assalamu'alaikum, saya ingin mendaftarkan anak saya ke pesantren. Kapan periode pendaftaran gelombang kedua dibuka? Terima kasih.", date: "2026-03-02", status: "Belum Dibaca" },
-  { id: "M008", name: "Dewi Rahmawati", email: "dewi.r@email.com", phone: "082678901234", subject: "Kerja Sama Pendidikan", message: "Assalamu'alaikum, kami dari penerbit buku ingin menawarkan kerjasama pengadaan buku kurikulum terbaru. Mohon bisa dijadwalkan pertemuan.", date: "2026-03-01", status: "Dibaca" },
-  { id: "M009", name: "Lukman Hakim", email: "lukman@email.com", phone: "083789012345", subject: "Program Tahfidz", message: "Assalamu'alaikum, anak saya sudah hafal 10 juz. Apakah ada program akselerasi tahfidz di pesantren ini?", date: "2026-02-28", status: "Dibaca" },
-  { id: "M010", name: "Nurjanah", email: "nurjanah@email.com", phone: "084890123456", subject: "Beasiswa Santri", message: "Assalamu'alaikum, kami dari daerah terpencil. Apakah ada beasiswa penuh untuk santri yatim? Mohon informasinya.", date: "2026-02-27", status: "Belum Dibaca" },
-  { id: "M011", name: "Rudi Hartono", email: "rudi.h@email.com", phone: "085901234567", subject: "Kunjungan Pesantren", message: "Assalamu'alaikum, rombongan dari masjid kami ingin berkunjung dan study banding. Bisa untuk 20 orang?", date: "2026-02-25", status: "Dibaca" },
-  { id: "M012", name: "Sari Mulyani", email: "sari.m@email.com", phone: "086012345678", subject: "Fasilitas Asrama Putri", message: "Assalamu'alaikum, apakah ada fasilitas laundry dan kantin khusus di asrama putri? Terima kasih.", date: "2026-02-23", status: "Dibaca" },
-];
 
-const PAGE_SIZE = 10;
 
 export default function ContactMessages() {
   const { toast } = useToast();
-  const [messages, setMessages] = useState<Message[]>(initialMessages);
+  const messages = useStore(contactMessageStore);
+  const setMessages = contactMessageStore.set;
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [subjectFilter, setSubjectFilter] = useState<string>("all");
   const [viewMessage, setViewMessage] = useState<Message | null>(null);
@@ -70,11 +52,14 @@ export default function ContactMessages() {
         m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q) || m.subject.toLowerCase().includes(q)
       );
     }
+    if (dateFrom) result = result.filter((m) => m.date.slice(0, 10) >= dateFrom);
+    if (dateTo) result = result.filter((m) => m.date.slice(0, 10) <= dateTo);
     return result;
-  }, [messages, search, statusFilter, subjectFilter]);
+  }, [messages, search, statusFilter, subjectFilter, dateFrom, dateTo]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pager = usePagination(filtered);
+  const paginated = pager.pageRows;
+  const setPage = pager.setPage;
 
   const unreadCount = messages.filter(m => m.status === "Belum Dibaca").length;
 
@@ -143,8 +128,14 @@ export default function ContactMessages() {
               ))}
             </SelectContent>
           </Select>
-          {(statusFilter !== "all" || subjectFilter !== "all") && (
-            <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground" onClick={() => { setStatusFilter("all"); setSubjectFilter("all"); setPage(1); }}>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">Tanggal</span>
+            <Input type="date" className="h-8 w-[140px] text-xs" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="Dari tanggal" />
+            <span className="text-xs text-muted-foreground">–</span>
+            <Input type="date" className="h-8 w-[140px] text-xs" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} aria-label="Sampai tanggal" />
+          </div>
+          {(statusFilter !== "all" || subjectFilter !== "all" || dateFrom || dateTo) && (
+            <Button variant="ghost" size="sm" className="h-8 text-xs text-muted-foreground" onClick={() => { setStatusFilter("all"); setSubjectFilter("all"); setDateFrom(""); setDateTo(""); setPage(1); }}>
               Reset Filter
             </Button>
           )}
@@ -210,26 +201,7 @@ export default function ContactMessages() {
             )}
           </TableBody>
         </Table>
-        <div className="flex items-center justify-between px-4 py-3 border-t text-xs text-muted-foreground">
-          <span>
-            {filtered.length > 0
-              ? `Menampilkan ${(page - 1) * PAGE_SIZE + 1}-${Math.min(page * PAGE_SIZE, filtered.length)} dari ${filtered.length}`
-              : "Tidak ada pesan"}
-          </span>
-          <div className="flex items-center gap-1">
-            <button className="p-1 rounded hover:bg-muted disabled:opacity-30" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => i + 1).map((p) => (
-              <button key={p} onClick={() => setPage(p)} className={cn("px-2 py-1 rounded", p === page ? "bg-primary text-primary-foreground font-medium" : "hover:bg-muted")}>
-                {p}
-              </button>
-            ))}
-            <button className="p-1 rounded hover:bg-muted disabled:opacity-30" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        <Paginator state={pager} unit="pesan" />
       </div>
 
       {/* View Message Dialog */}

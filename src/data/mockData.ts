@@ -17,34 +17,34 @@ export const mockBranches = [
 ];
 
 export const mockRooms = [
-  { id: "RM001", name: "Asrama 1 - K.01", branch: "Pusat", floor: "1", capacity: "8" },
-  { id: "RM002", name: "Asrama 1 - K.02", branch: "Pusat", floor: "1", capacity: "8" },
-  { id: "RM003", name: "Asrama 1 - K.03", branch: "Pusat", floor: "1", capacity: "8" },
-  { id: "RM004", name: "Asrama 1 - K.04", branch: "Pusat", floor: "2", capacity: "8" },
-  { id: "RM005", name: "Asrama 2 - K.01", branch: "Pusat", floor: "1", capacity: "6" },
-  { id: "RM006", name: "Asrama 2 - K.05", branch: "Pusat", floor: "2", capacity: "6" },
-  { id: "RM007", name: "Asrama 3 - K.01", branch: "Cabang 1", floor: "1", capacity: "8" },
-  { id: "RM008", name: "Asrama 3 - K.02", branch: "Cabang 1", floor: "1", capacity: "8" },
-  { id: "RM009", name: "Asrama 4 - K.01", branch: "Cabang 2", floor: "1", capacity: "6" },
-  { id: "RM010", name: "Asrama 4 - K.03", branch: "Cabang 2", floor: "1", capacity: "6" },
-  { id: "RM011", name: "Asrama 1 - K.05", branch: "Pusat", floor: "2", capacity: "8" },
-  { id: "RM012", name: "Asrama 1 - K.06", branch: "Pusat", floor: "2", capacity: "8" },
-  { id: "RM013", name: "Asrama 2 - K.02", branch: "Pusat", floor: "1", capacity: "6" },
-  { id: "RM014", name: "Asrama 3 - K.03", branch: "Cabang 1", floor: "2", capacity: "8" },
-  { id: "RM015", name: "Asrama 4 - K.02", branch: "Cabang 2", floor: "1", capacity: "6" },
-  { id: "RM016", name: "Asrama 5 - K.01", branch: "Cabang 3", floor: "1", capacity: "8" },
-  { id: "RM017", name: "Asrama 5 - K.02", branch: "Cabang 3", floor: "1", capacity: "8" },
-  { id: "RM018", name: "Asrama 5 - K.03", branch: "Cabang 3", floor: "2", capacity: "6" },
-  { id: "RM019", name: "Asrama 6 - K.01", branch: "Cabang 4", floor: "1", capacity: "8" },
-  { id: "RM020", name: "Asrama 6 - K.02", branch: "Cabang 4", floor: "1", capacity: "6" },
-  { id: "RM021", name: "Asrama 7 - K.01", branch: "Cabang 6", floor: "1", capacity: "8" },
-  { id: "RM022", name: "Asrama 7 - K.02", branch: "Cabang 6", floor: "1", capacity: "6" },
-  { id: "RM023", name: "Asrama 8 - K.01", branch: "Cabang 7", floor: "1", capacity: "8" },
-  { id: "RM024", name: "Asrama 9 - K.01", branch: "Cabang 9", floor: "1", capacity: "8" },
-  { id: "RM025", name: "Asrama 9 - K.02", branch: "Cabang 9", floor: "1", capacity: "6" },
-  { id: "RM026", name: "Asrama 10 - K.01", branch: "Cabang 10", floor: "1", capacity: "8" },
-  { id: "RM027", name: "Asrama 11 - K.01", branch: "Cabang 11", floor: "1", capacity: "8" },
-  { id: "RM028", name: "Asrama 11 - K.02", branch: "Cabang 11", floor: "1", capacity: "6" },
+  { id: "RM001", name: "Asrama 1 - K.01", branch: "Pusat", floor: 1, capacity: 8 },
+  { id: "RM002", name: "Asrama 1 - K.02", branch: "Pusat", floor: 1, capacity: 8 },
+  { id: "RM003", name: "Asrama 1 - K.03", branch: "Pusat", floor: 1, capacity: 8 },
+  { id: "RM004", name: "Asrama 1 - K.04", branch: "Pusat", floor: 2, capacity: 8 },
+  { id: "RM005", name: "Asrama 2 - K.01", branch: "Pusat", floor: 1, capacity: 6 },
+  { id: "RM006", name: "Asrama 2 - K.05", branch: "Pusat", floor: 2, capacity: 6 },
+  { id: "RM007", name: "Asrama 3 - K.01", branch: "Cabang 1", floor: 1, capacity: 8 },
+  { id: "RM008", name: "Asrama 3 - K.02", branch: "Cabang 1", floor: 1, capacity: 8 },
+  { id: "RM009", name: "Asrama 4 - K.01", branch: "Cabang 2", floor: 1, capacity: 6 },
+  { id: "RM010", name: "Asrama 4 - K.03", branch: "Cabang 2", floor: 1, capacity: 6 },
+  { id: "RM011", name: "Asrama 1 - K.05", branch: "Pusat", floor: 2, capacity: 8 },
+  { id: "RM012", name: "Asrama 1 - K.06", branch: "Pusat", floor: 2, capacity: 8 },
+  { id: "RM013", name: "Asrama 2 - K.02", branch: "Pusat", floor: 1, capacity: 6 },
+  { id: "RM014", name: "Asrama 3 - K.03", branch: "Cabang 1", floor: 2, capacity: 8 },
+  { id: "RM015", name: "Asrama 4 - K.02", branch: "Cabang 2", floor: 1, capacity: 6 },
+  { id: "RM016", name: "Asrama 5 - K.01", branch: "Cabang 3", floor: 1, capacity: 8 },
+  { id: "RM017", name: "Asrama 5 - K.02", branch: "Cabang 3", floor: 1, capacity: 8 },
+  { id: "RM018", name: "Asrama 5 - K.03", branch: "Cabang 3", floor: 2, capacity: 6 },
+  { id: "RM019", name: "Asrama 6 - K.01", branch: "Cabang 4", floor: 1, capacity: 8 },
+  { id: "RM020", name: "Asrama 6 - K.02", branch: "Cabang 4", floor: 1, capacity: 6 },
+  { id: "RM021", name: "Asrama 7 - K.01", branch: "Cabang 6", floor: 1, capacity: 8 },
+  { id: "RM022", name: "Asrama 7 - K.02", branch: "Cabang 6", floor: 1, capacity: 6 },
+  { id: "RM023", name: "Asrama 8 - K.01", branch: "Cabang 7", floor: 1, capacity: 8 },
+  { id: "RM024", name: "Asrama 9 - K.01", branch: "Cabang 9", floor: 1, capacity: 8 },
+  { id: "RM025", name: "Asrama 9 - K.02", branch: "Cabang 9", floor: 1, capacity: 6 },
+  { id: "RM026", name: "Asrama 10 - K.01", branch: "Cabang 10", floor: 1, capacity: 8 },
+  { id: "RM027", name: "Asrama 11 - K.01", branch: "Cabang 11", floor: 1, capacity: 8 },
+  { id: "RM028", name: "Asrama 11 - K.02", branch: "Cabang 11", floor: 1, capacity: 6 },
 ];
 
 export const mockStudents = [
@@ -78,29 +78,17 @@ export const mockStudents = [
   { id: "2024028", nis: "2024028", name: "Abdurrahman", gender: "L", branch: "Cabang 1", class: "XI-B", room: "Asrama 3 - K.02", year: "2023", academicYear: "2024/2025", status: "Aktif" },
   { id: "2024029", nis: "2024029", name: "Syifa Aulia", gender: "P", branch: "Cabang 3", class: "XI-A", room: "Asrama 5 - K.03", year: "2023", academicYear: "2024/2025", status: "Aktif" },
   { id: "2024030", nis: "2024030", name: "Farhan Mubarak", gender: "L", branch: "Cabang 4", class: "X-B", room: "Asrama 6 - K.02", year: "2024", academicYear: "2024/2025", status: "Aktif" },
+  { id: "2024031", nis: "2024031", name: "Muhammad Azzam Ridwan", gender: "L", branch: "Pusat", class: "X-A", room: "Asrama 1 - K.01", year: "2024", academicYear: "2024/2025", status: "Aktif" },
 ];
 
-// Helper: count students per branch
-export function getStudentCountByBranch(branchKey: string): number {
-  return mockStudents.filter((s) => s.branch === branchKey && s.status === "Aktif").length;
+export type MockStudent = (typeof mockStudents)[number];
+
+/** Look up a santri by NIS or by name (mock data references students by name). */
+export function findStudent(idOrName: string): MockStudent | undefined {
+  return mockStudents.find((s) => s.id === idOrName || s.nis === idOrName || s.name === idOrName);
 }
 
-// Helper: count rooms per branch
-export function getRoomCountByBranch(branchKey: string): number {
-  return mockRooms.filter((r) => r.branch === branchKey).length;
-}
-
-// Helper: count students in a specific room
-export function getOccupiedByRoom(roomName: string): number {
-  return mockStudents.filter((s) => s.room === roomName && s.status === "Aktif").length;
-}
-
-// Get all unique branch keys for filters
-export function getAllBranchKeys(): string[] {
-  return [...new Set(mockBranches.map((b) => b.key))];
-}
-
-// Get branch options for select/filter
-export function getBranchOptions() {
-  return mockBranches.map((b) => ({ value: b.key, label: b.key === "Pusat" ? "Pusat" : b.key }));
+/** Branch key of a santri, used to scope records that only store the student name. */
+export function branchOfStudent(idOrName: string): string {
+  return findStudent(idOrName)?.branch ?? "Pusat";
 }

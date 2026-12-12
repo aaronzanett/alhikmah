@@ -1,4 +1,6 @@
-import { createContext, useContext, useState, ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { useStore } from "@/lib/store";
+import { maintenanceStore } from "@/data/settingsData";
 
 interface MaintenanceContextType {
   isMaintenanceMode: boolean;
@@ -11,45 +13,21 @@ interface MaintenanceContextType {
 
 const MaintenanceContext = createContext<MaintenanceContextType | undefined>(undefined);
 
+/** Maintenance mode is stored in the database, so switching it on takes the public site down for every visitor. */
 export function MaintenanceProvider({ children }: { children: ReactNode }) {
-  const [isMaintenanceMode, setIsMaintenanceMode] = useState(() => {
-    const saved = localStorage.getItem('maintenance_mode');
-    return saved === 'true';
-  });
-  const [maintenanceMessage, setMaintenanceMessageState] = useState(() => {
-    return localStorage.getItem('maintenance_message') || 'Website sedang dalam pemeliharaan. Silakan kunjungi kembali nanti.';
-  });
-  const [estimatedEnd, setEstimatedEndState] = useState(() => {
-    return localStorage.getItem('maintenance_estimated_end') || '';
-  });
-
-  const setMaintenanceMode = (enabled: boolean) => {
-    setIsMaintenanceMode(enabled);
-    localStorage.setItem('maintenance_mode', String(enabled));
-  };
-
-  const setMaintenanceMessage = (msg: string) => {
-    setMaintenanceMessageState(msg);
-    localStorage.setItem('maintenance_message', msg);
-  };
-
-  const setEstimatedEnd = (date: string) => {
-    setEstimatedEndState(date);
-    localStorage.setItem('maintenance_estimated_end', date);
-  };
-
-  return (
-    <MaintenanceContext.Provider value={{
-      isMaintenanceMode,
-      maintenanceMessage,
-      estimatedEnd,
-      setMaintenanceMode,
-      setMaintenanceMessage,
-      setEstimatedEnd,
-    }}>
-      {children}
-    </MaintenanceContext.Provider>
-  );
+  const m = useStore(maintenanceStore);
+  const value = useMemo<MaintenanceContextType>(() => {
+    const patch = (p: Partial<typeof m>) => maintenanceStore.set((prev) => ({ ...prev, ...p }));
+    return {
+      isMaintenanceMode: m.enabled,
+      maintenanceMessage: m.message,
+      estimatedEnd: m.estimatedEnd,
+      setMaintenanceMode: (enabled) => patch({ enabled }),
+      setMaintenanceMessage: (message) => patch({ message }),
+      setEstimatedEnd: (estimatedEnd) => patch({ estimatedEnd }),
+    };
+  }, [m]);
+  return <MaintenanceContext.Provider value={value}>{children}</MaintenanceContext.Provider>;
 }
 
 export function useMaintenance() {

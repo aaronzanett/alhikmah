@@ -1,26 +1,13 @@
 import { motion } from "framer-motion";
+import { VirtualAccountCard } from "@/components/payments/VirtualAccountCard";
+import { useChild } from "@/hooks/use-child";
 import { CheckCircle2, AlertCircle, Clock } from "lucide-react";
+import { DataList } from "@/components/kit";
+import { usePortalBills } from "@/hooks/use-portal-data";
 
 type BillStatus = "paid" | "unpaid" | "overdue";
 
-interface Bill {
-  id: string;
-  name: string;
-  amount: string;
-  due: string;
-  status: BillStatus;
-  category: string;
-  paidAt?: string;
-}
 
-const bills: Bill[] = [
-  { id: "1", name: "SPP Maret 2026", amount: "Rp 750.000", due: "31 Mar 2026", status: "unpaid", category: "SPP" },
-  { id: "2", name: "Biaya Kitab Semester Genap", amount: "Rp 250.000", due: "15 Mar 2026", status: "unpaid", category: "Perlengkapan" },
-  { id: "3", name: "SPP Februari 2026", amount: "Rp 750.000", due: "28 Feb 2026", status: "paid", category: "SPP", paidAt: "20 Feb 2026" },
-  { id: "4", name: "Biaya Seragam", amount: "Rp 350.000", due: "15 Feb 2026", status: "paid", category: "Perlengkapan", paidAt: "10 Feb 2026" },
-  { id: "5", name: "SPP Januari 2026", amount: "Rp 750.000", due: "31 Jan 2026", status: "paid", category: "SPP", paidAt: "25 Jan 2026" },
-  { id: "6", name: "Biaya Ekskul Tahfidz", amount: "Rp 150.000", due: "10 Jan 2026", status: "overdue", category: "Ekskul" },
-];
 
 const statusConfig: Record<BillStatus, { icon: React.ElementType; label: string; bg: string; color: string }> = {
   paid: { icon: CheckCircle2, label: "Lunas", bg: "bg-green-100 text-green-700", color: "text-green-600" },
@@ -29,11 +16,14 @@ const statusConfig: Record<BillStatus, { icon: React.ElementType; label: string;
 };
 
 const StudentBills = () => {
+  const bills = usePortalBills();
+  const child = useChild();
   const totalUnpaid = bills.filter(b => b.status !== "paid").length;
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
       <h2 className="text-base font-bold text-foreground">Tagihan Saya</h2>
+      <VirtualAccountCard nis={child.nis} />
 
       {/* Summary */}
       <div className="grid grid-cols-3 gap-3">
@@ -84,8 +74,19 @@ const StudentBills = () => {
         <div className="px-5 py-3.5 border-b">
           <h3 className="text-sm font-semibold text-foreground">Riwayat Tagihan</h3>
         </div>
-        <div className="divide-y">
-          {bills.map((bill) => {
+        <DataList
+          rows={bills}
+          unit="tagihan"
+          filter={{
+            search: (b) => `${b.name} ${b.category}`,
+            searchPlaceholder: "Cari tagihan...",
+            filters: [
+              { key: "status", label: "Status", get: (b) => statusConfig[b.status].label },
+              { key: "category", label: "Kategori", get: (b) => b.category },
+              { key: "month", label: "Bulan jatuh tempo", get: (b) => b.due.split(" ").slice(1).join(" ") },
+            ],
+          }}
+          render={(bill) => {
             const cfg = statusConfig[bill.status];
             const Icon = cfg.icon;
             return (
@@ -94,7 +95,7 @@ const StudentBills = () => {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{bill.name}</p>
                   <p className="text-[10px] text-muted-foreground">
-                    {bill.status === "paid" ? `Dibayar: ${bill.paidAt}` : `Jatuh tempo: ${bill.due}`}
+                    {bill.status === "paid" ? (bill.paidAt ? `Dibayar: ${bill.paidAt}` : "Lunas") : `Jatuh tempo: ${bill.due}`}
                   </p>
                 </div>
                 <div className="text-right shrink-0">
@@ -105,8 +106,8 @@ const StudentBills = () => {
                 </div>
               </div>
             );
-          })}
-        </div>
+          }}
+        />
       </div>
     </motion.div>
   );

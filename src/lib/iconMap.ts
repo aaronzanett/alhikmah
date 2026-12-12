@@ -4,6 +4,8 @@ import {
   ClipboardList, FileText, CreditCard, Trophy,
   Calendar, Bell, CheckCircle2, Settings, Home, Mail,
   Phone, MapPin, Clock, Bookmark, Flag, Zap,
+  BedDouble, Library, Dumbbell, Utensils, Building2, Wifi,
+  Monitor, FlaskConical, Stethoscope, Bus, Trees, ShowerHead,
   type LucideIcon,
 } from "lucide-react";
 
@@ -16,6 +18,8 @@ export const iconRegistry: Record<string, LucideIcon> = {
   ClipboardList, FileText, CreditCard, Trophy,
   Calendar, Bell, CheckCircle2, Settings, Home, Mail,
   Phone, MapPin, Clock, Bookmark, Flag, Zap,
+  BedDouble, Library, Dumbbell, Utensils, Building2, Wifi,
+  Monitor, FlaskConical, Stethoscope, Bus, Trees, ShowerHead,
 };
 
 export const iconKeys = Object.keys(iconRegistry);

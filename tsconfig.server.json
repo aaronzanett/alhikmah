@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["server", "drizzle.config.ts", "src/types/auth.ts", "src/data/mockData.ts", "src/lib/collections.ts", "src/lib/finance.ts", "src/lib/payments/channels.ts", "src/lib/payments/amounts.ts"],
+  "exclude": ["server/**/*.test.ts"]
+}

@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Amiri:wght@400;700&display=swap');
+/* Latin: Newsreader (headings) + Source Sans 3 (text & UI). Arabic: Amiri. */
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Source+Sans+3:ital,wght@0,400..700;1,400&family=Amiri:wght@400;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,8 +7,9 @@
 
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-display: 'Amiri', serif;
+    --font-sans: 'Source Sans 3', system-ui, sans-serif;
+    --font-display: 'Newsreader', Georgia, serif;
+    --font-arabic: 'Amiri', 'Traditional Arabic', serif;
 
     --background: 40 20% 98%;
     --foreground: 150 30% 12%;
@@ -97,6 +99,13 @@
   }
   html {
     scroll-behavior: smooth;
+    /* keep #section jumps clear of the sticky 4rem navbar */
+    scroll-padding-top: 4rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
@@ -105,11 +114,25 @@
   h1, h2, h3 {
     font-family: var(--font-sans);
   }
+  /* Arabic text always uses Amiri, whatever the surrounding font. */
+  :lang(ar) {
+    font-family: var(--font-arabic);
+  }
 }
 
 @layer utilities {
   .font-display {
     font-family: var(--font-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.012em;
+  }
+  /* Newsreader (variable) reads best between medium and semibold at display sizes. */
+  .font-display.font-bold {
+    font-weight: 550;
+  }
+  .font-arabic {
+    font-family: var(--font-arabic);
+    letter-spacing: 0;
   }
   .gradient-primary {
     background: linear-gradient(135deg, hsl(var(--gradient-from)), hsl(var(--gradient-to)));
@@ -301,4 +324,52 @@
 
 .sidebar-scroll:hover::-webkit-scrollbar-thumb:hover {
   background-color: hsl(var(--muted-foreground));
+}
+
+/* Print only the document area (warning letters, slips, member cards). */
+@media print {
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; inset: 0 auto auto 0; width: 100%; border: none !important; }
+}
+
+/* Hero photo progress bar (one segment per photo). */
+@keyframes hero-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-[hero-progress"] { animation: none !important; }
+}
+
+/* Login screens: blocks rise in one after another (delay set per block via --rise-delay). */
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes auth-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.auth-rise {
+  animation: auth-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) var(--rise-delay, 0ms) both;
+}
+.auth-fade {
+  animation: auth-fade 0.5s ease-out var(--rise-delay, 0ms) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-rise,
+  .auth-fade {
+    animation: none;
+  }
 }

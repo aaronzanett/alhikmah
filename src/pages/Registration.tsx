@@ -1,30 +1,21 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Link } from "react-router-dom";
+import { useStore } from "@/lib/store";
+import { CheckCircle2, CreditCard } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { ContinuePaymentDialog } from "@/components/registration/ContinuePayment";
+import { RegistrationHero } from "@/components/registration/RegistrationHero";
+import { RegistrationSchedule, RegistrationSteps } from "@/components/registration/AdmissionSections";
+import { RegistrationFaq } from "@/components/registration/RegistrationFaq";
+import { academicYearFor, summarizeAdmissions, useProgramAdmissions } from "@/lib/admissions";
+import { cn } from "@/lib/utils";
 import {
-  ArrowRight,
-  CheckCircle2,
-  Calendar,
-  Clock,
-  Users,
-  Star,
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
-import { getIconComponent } from "@/lib/iconMap";
-
-import heroPesantren from "@/assets/hero-pesantren.jpg";
-
-import {
-  registrationSteps,
-  scheduleData,
-  requirementsData,
-  costData,
-  faqData,
-  formatDateDisplay,
-  formatPeriodDisplay,
+  costAppliesTo,
+  registrationStepsStore,
+  requirementStore,
+  costStore,
+  faqStore,
 } from "@/data/registrationData";
 
 const fadeUp = {
@@ -35,247 +26,68 @@ const fadeUp = {
   }),
 };
 
-function FAQ() {
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
-  const activeFaqs = faqData.filter(f => f.status === "Aktif");
-  return (
-    <div className="space-y-3">
-      {activeFaqs.map((faq, i) => (
-        <div key={faq.id} className="rounded-xl border bg-card overflow-hidden">
-          <button
-            onClick={() => setOpenIndex(openIndex === i ? null : i)}
-            className="w-full text-left flex items-center justify-between p-5 hover:bg-muted/50 transition-colors"
-          >
-            <span className="text-sm font-semibold text-foreground pr-4">{faq.question}</span>
-            {openIndex === i ? (
-              <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
-            )}
-          </button>
-          {openIndex === i && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              className="px-5 pb-5"
-            >
-              <p className="text-sm text-muted-foreground leading-relaxed">{faq.answer}</p>
-            </motion.div>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
+const rupiahValue = (amount: string) => {
+  const num = parseInt(amount.replace(/[^\d]/g, ""), 10);
+  return isNaN(num) ? 0 : num;
+};
+const isMonthly = (note: string) => /per bulan/i.test(note);
 
 const Registration = () => {
-  const activeSteps = registrationSteps.filter(s => s.status === "Aktif");
-  const activeSchedule = scheduleData;
-  const activeRequirements = requirementsData.filter(r => r.status === "Aktif");
-  const activeCosts = costData.filter(c => c.status === "Aktif");
+  // /registration?bayar=PSB-2026-0001 opens the payment dialog with the number filled in (link in the form's last step).
+  const [params] = useSearchParams();
+  const payId = params.get("bayar") ?? "";
+  const [payOpen, setPayOpen] = useState(!!payId);
+  const steps = useStore(registrationStepsStore);
+  const faqs = useStore(faqStore);
+  const activeFaqs = faqs.filter((f) => f.status === "Aktif").sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const activeSteps = steps.filter((s) => s.status === "Aktif").sort((a, b) => a.step - b.step);
+  const activeRequirements = useStore(requirementStore).filter(r => r.status === "Aktif").sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const activeCosts = useStore(costStore).filter(c => c.status === "Aktif").sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const admissions = useProgramAdmissions().filter((p) => !p.orphan);
+  const summary = summarizeAdmissions(admissions);
 
-  const totalCost = activeCosts
-    .filter(c => c.note !== "Per bulan")
-    .reduce((sum, c) => {
-      const num = parseInt(c.amount.replace(/[^\d]/g, ""), 10);
-      return sum + (isNaN(num) ? 0 : num);
-    }, 0);
+  // Costs can differ per program (program-specific rows and SPP), so the breakdown follows a chosen program.
+  const preferred = summary.closingSoonest?.id ?? admissions[0]?.id;
+  const [costProgramId, setCostProgramId] = useState<string | undefined>(preferred);
+  useEffect(() => {
+    if (!costProgramId || !admissions.some((p) => p.id === costProgramId)) setCostProgramId(preferred);
+  }, [admissions, costProgramId, preferred]);
+  const costProgram = admissions.find((p) => p.id === costProgramId);
+
+  const programCosts = activeCosts.filter((c) => costAppliesTo(c, costProgram?.id));
+  const oneOff = programCosts.filter((c) => !isMonthly(c.note));
+  const generalMonthly = programCosts.find((c) => isMonthly(c.note));
+  const monthly = costProgram?.program?.tuition || generalMonthly?.amount || "";
+  const totalCost = oneOff.reduce((sum, c) => sum + rupiahValue(c.amount), 0);
+  // Hero shows the lowest starting cost across programs.
+  const lowestInitial = admissions.length
+    ? Math.min(...admissions.map((p) => activeCosts.filter((c) => costAppliesTo(c, p.id) && !isMonthly(c.note)).reduce((s, c) => s + rupiahValue(c.amount), 0)))
+    : totalCost;
+  const year = summary.closingSoonest?.current?.periodStart ?? summary.openingNext?.next?.periodStart;
 
   return (
     <div className="bg-background">
 
-      {/* Hero */}
-      <section className="relative overflow-hidden">
-        <div className="absolute inset-0">
-          <img src={heroPesantren} alt="" className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/60 to-black/40" />
-        </div>
-        <div className="relative mx-auto max-w-7xl px-4 lg:px-8 py-20 md:py-28 lg:py-36">
-          <div className="max-w-2xl">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-accent/20 backdrop-blur-sm border border-accent/30 px-4 py-1.5 text-xs font-medium text-accent">
-              <Star className="h-3.5 w-3.5" />
-              Pendaftaran Santri Baru 2026/2027
-            </div>
-            <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-white leading-[1.1] mb-5">
-              Bergabung Bersama <span className="text-accent">Pesantren Al-Hikmah</span>
-            </h1>
-            <p className="text-base md:text-lg text-white/75 max-w-xl mb-8 leading-relaxed">
-              Daftarkan putra-putri Anda untuk menjadi generasi Qur'ani yang berilmu, berkarakter, dan siap menghadapi masa depan.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <Link to="/registration/form">
-                <Button size="lg" className="w-full sm:w-auto gap-2 shadow-lg">
-                  Daftar Sekarang <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
-              <a href="#steps">
-                <Button variant="outline" size="lg" className="w-full sm:w-auto border-white/30 text-white hover:bg-white/10 hover:text-white bg-white/5">
-                  Lihat Alur Pendaftaran
-                </Button>
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
+      <RegistrationHero
+        programCount={summary.open.length || admissions.length}
+        initialCost={lowestInitial}
+      />
 
-      {/* Quick Info Bar */}
-      <section className="relative -mt-10 z-10">
-        <div className="mx-auto max-w-5xl px-4 lg:px-8">
-          <div className="rounded-2xl border bg-card shadow-xl p-6 grid grid-cols-1 sm:grid-cols-3 gap-6">
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 shrink-0">
-                <Calendar className="h-6 w-6 text-primary" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Periode Pendaftaran</p>
-                <p className="text-sm font-bold text-foreground">Jan – Jun 2026</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-info/10 shrink-0">
-                <Users className="h-6 w-6 text-info" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Kuota Tersedia</p>
-                <p className="text-sm font-bold text-foreground">120 Santri</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-success/10 shrink-0">
-                <Clock className="h-6 w-6 text-success" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">Status</p>
-                <p className="text-sm font-bold text-success">Gelombang 1 Dibuka</p>
-              </div>
-            </div>
-          </div>
+      {/* Guardians who registered but left before paying come back here. */}
+      <section aria-label="Lanjutkan pembayaran" className="border-b bg-muted/30">
+        <div className="mx-auto flex max-w-7xl flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-8">
+          <p className="text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">Sudah mendaftar tetapi belum membayar?</span> Lanjutkan dengan nomor pendaftaran dan nomor HP wali.
+          </p>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setPayOpen(true)}>
+            <CreditCard className="h-4 w-4" aria-hidden="true" /> Lanjutkan pembayaran
+          </Button>
         </div>
       </section>
+      <ContinuePaymentDialog open={payOpen} onOpenChange={setPayOpen} initialId={payId} />
 
-      {/* Registration Steps */}
-      <section id="steps" className="py-20 lg:py-28 islamic-pattern">
-        <div className="mx-auto max-w-7xl px-4 lg:px-8">
-          <div className="text-center mb-14">
-            <span className="text-xs font-semibold uppercase tracking-widest text-primary mb-3 block">Alur Pendaftaran</span>
-            <h2 className="text-2xl md:text-3xl lg:text-4xl font-bold text-foreground mb-4">
-              {activeSteps.length} Langkah Menuju Pesantren
-            </h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Proses pendaftaran yang mudah dan terstruktur untuk memastikan setiap calon santri mendapat layanan terbaik.
-            </p>
-          </div>
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {activeSteps.map((phase, i) => {
-              const Icon = getIconComponent(phase.iconKey);
-              return (
-                <motion.div
-                  key={phase.id}
-                  custom={i}
-                  initial="hidden"
-                  whileInView="visible"
-                  viewport={{ once: true }}
-                  variants={fadeUp}
-                  className="group rounded-2xl border bg-card p-7 shadow-card hover:shadow-card-hover transition-all hover:-translate-y-1"
-                >
-                  <div className="flex items-start justify-between mb-4">
-                    <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${phase.color}`}>
-                      <Icon className="h-6 w-6" />
-                    </div>
-                    <span className="text-2xl font-extrabold text-muted-foreground/20">0{phase.step}</span>
-                  </div>
-                  <h3 className="font-bold text-foreground mb-2">{phase.title}</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed mb-4">{phase.desc}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {phase.details.map((d, j) => (
-                      <span key={j} className="inline-flex items-center gap-1.5 text-[11px] font-medium bg-primary/8 text-primary border border-primary/15 px-2.5 py-1 rounded-full transition-colors group-hover:bg-primary/12">
-                        <CheckCircle2 className="h-3 w-3 shrink-0" />
-                        {d}
-                      </span>
-                    ))}
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Schedule by Program */}
-      <section className="py-20 lg:py-28 bg-muted/30 islamic-pattern-star">
-        <div className="mx-auto max-w-7xl px-4 lg:px-8">
-          <div className="text-center mb-14">
-            <span className="text-xs font-semibold uppercase tracking-widest text-primary mb-3 block">Jadwal Pendaftaran</span>
-            <h2 className="text-2xl md:text-3xl lg:text-4xl font-bold text-foreground mb-4">
-              Gelombang Pendaftaran Per Program
-            </h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              Setiap program memiliki jadwal gelombang pendaftaran tersendiri. Pilih program yang diminati untuk melihat jadwalnya.
-            </p>
-          </div>
-          <div className="max-w-5xl mx-auto">
-            {(() => {
-              const programs = Array.from(new Set(activeSchedule.map(s => s.program))).filter(Boolean);
-              if (programs.length === 0) return null;
-              return (
-                <Tabs defaultValue={programs[0]} className="space-y-6">
-                  <div className="flex justify-center">
-                    <TabsList className="inline-flex h-auto gap-1.5 bg-card border p-1.5 rounded-xl shadow-card">
-                      {programs.map(prog => (
-                        <TabsTrigger
-                          key={prog}
-                          value={prog}
-                          className="px-4 py-2 rounded-lg text-sm data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
-                        >
-                          {prog}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </div>
-                  {programs.map(prog => (
-                    <TabsContent key={prog} value={prog}>
-                      <div className="rounded-2xl border bg-card shadow-card overflow-hidden">
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-sm text-left">
-                            <thead>
-                              <tr className="border-b bg-muted/50">
-                                <th className="p-3 pl-4 font-semibold text-foreground text-sm">Gelombang</th>
-                                <th className="p-3 font-semibold text-foreground text-sm">Periode Daftar</th>
-                                <th className="p-3 font-semibold text-foreground text-sm">Tes Seleksi</th>
-                                <th className="p-3 font-semibold text-foreground text-sm">Pengumuman</th>
-                                <th className="p-3 pr-4 font-semibold text-foreground text-sm">Status</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {activeSchedule.filter(s => s.program === prog).map((s) => (
-                                <tr key={s.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
-                                  <td className="p-3 pl-4 font-semibold text-foreground">{s.wave}</td>
-                                  <td className="p-3 text-muted-foreground">{formatPeriodDisplay(s.periodStart, s.periodEnd)}</td>
-                                  <td className="p-3 text-muted-foreground">{formatDateDisplay(s.testDate)}</td>
-                                  <td className="p-3 text-muted-foreground">{formatDateDisplay(s.resultDate)}</td>
-                                  <td className="p-3 pr-4">
-                                    <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${
-                                      s.status === "Dibuka" ? "bg-success/10 text-success" :
-                                      s.status === "Segera" ? "bg-warning/10 text-warning" :
-                                      "bg-muted text-muted-foreground"
-                                    }`}>
-                                      {s.status}
-                                    </span>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    </TabsContent>
-                  ))}
-                </Tabs>
-              );
-            })()}
-          </div>
-        </div>
-      </section>
+      <RegistrationSteps steps={activeSteps} />
+      <RegistrationSchedule />
 
       {/* Requirements & Costs */}
       <section className="py-20 lg:py-28 islamic-pattern-arabesque">
@@ -283,7 +95,7 @@ const Registration = () => {
           <div className="grid lg:grid-cols-2 gap-12 items-start">
             <div>
               <span className="text-xs font-semibold uppercase tracking-widest text-primary mb-3 block">Persyaratan</span>
-              <h2 className="text-2xl md:text-3xl lg:text-4xl font-bold text-foreground mb-5">
+              <h2 className="font-display text-3xl lg:text-4xl font-bold leading-[1.15] text-foreground mb-5">
                 Syarat Pendaftaran
               </h2>
               <p className="text-muted-foreground mb-8 leading-relaxed">
@@ -310,20 +122,43 @@ const Registration = () => {
             {/* Costs */}
             <div>
               <span className="text-xs font-semibold uppercase tracking-widest text-primary mb-3 block">Biaya Pendidikan</span>
-              <h2 className="text-2xl md:text-3xl lg:text-4xl font-bold text-foreground mb-5">
+              <h2 className="font-display text-3xl lg:text-4xl font-bold leading-[1.15] text-foreground mb-5">
                 Rincian Biaya
               </h2>
-              <p className="text-muted-foreground mb-8 leading-relaxed">
-                Berikut adalah rincian biaya pendidikan untuk tahun ajaran 2026/2027.
+              <p className="text-muted-foreground mb-6 leading-relaxed">
+                Rincian biaya pendidikan{year ? ` untuk tahun ajaran ${academicYearFor(year)}` : ""}. Biaya dapat berbeda di setiap program.
               </p>
-              <div className="rounded-2xl border bg-card shadow-card overflow-hidden">
-                {activeCosts.map((cost, i) => (
-                  <div key={cost.id} className={`flex items-center justify-between p-5 ${i < activeCosts.length - 1 ? "border-b" : ""}`}>
+
+              {admissions.length > 1 && (
+                <div role="group" aria-label="Pilih program untuk rincian biaya" className="mb-4 flex flex-wrap gap-2">
+                  {admissions.map((p) => {
+                    const active = p.id === costProgram?.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setCostProgramId(p.id)}
+                        className={cn(
+                          "min-h-10 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active ? "border-primary bg-primary text-primary-foreground shadow-sm" : "bg-card text-foreground/70 hover:border-primary/50 hover:text-foreground",
+                        )}
+                      >
+                        {p.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div key={costProgram?.id} className="rounded-2xl border bg-card shadow-card overflow-hidden motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-300">
+                {oneOff.map((cost, i) => (
+                  <div key={cost.id} className={`flex items-center justify-between gap-4 p-5 ${i < oneOff.length - 1 ? "border-b" : ""}`}>
                     <div>
                       <p className="text-sm font-semibold text-foreground">{cost.item}</p>
                       <p className="text-xs text-muted-foreground">{cost.note}</p>
                     </div>
-                    <span className="text-sm font-bold text-primary">{cost.amount}</span>
+                    <span className="text-sm font-bold text-primary whitespace-nowrap">{cost.amount}</span>
                   </div>
                 ))}
                 <div className="p-5 bg-primary/5 border-t">
@@ -333,7 +168,14 @@ const Registration = () => {
                       Rp {totalCost.toLocaleString("id-ID")}
                     </span>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">*Belum termasuk SPP bulanan</p>
+                  {monthly ? (
+                    <div className="mt-3 flex items-center justify-between border-t border-primary/10 pt-3">
+                      <span className="text-sm text-foreground/75">SPP bulanan{costProgram ? ` · ${costProgram.title}` : ""}</span>
+                      <span className="text-sm font-bold text-foreground">{monthly}</span>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground mt-1">*Belum termasuk SPP bulanan</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -341,41 +183,7 @@ const Registration = () => {
         </div>
       </section>
 
-      {/* FAQ */}
-      <section className="py-20 lg:py-28 bg-muted/30 islamic-pattern-star">
-        <div className="mx-auto max-w-5xl px-4 lg:px-8">
-          <div className="text-center mb-14">
-            <span className="text-xs font-semibold uppercase tracking-widest text-primary mb-3 block">FAQ</span>
-            <h2 className="text-2xl md:text-3xl lg:text-4xl font-bold text-foreground mb-4">
-              Pertanyaan yang Sering Diajukan
-            </h2>
-          </div>
-          <FAQ />
-        </div>
-      </section>
-
-      {/* CTA */}
-      <section className="py-20 lg:py-28">
-        <div className="mx-auto max-w-7xl px-4 lg:px-8">
-          <div className="rounded-3xl gradient-primary p-10 md:p-16 text-center relative overflow-hidden">
-            <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.4'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")" }} />
-            <div className="relative z-10">
-              <h2 className="text-2xl md:text-3xl lg:text-4xl font-bold text-primary-foreground mb-4">
-                Siap Mendaftarkan Putra-Putri Anda?
-              </h2>
-              <p className="text-primary-foreground/75 max-w-xl mx-auto mb-8">
-                Kuota terbatas! Segera isi formulir pendaftaran online dan amankan tempat untuk anak Anda.
-              </p>
-              <Link to="/registration/form">
-                <Button size="lg" className="gap-2 bg-accent text-accent-foreground hover:bg-accent/90 shadow-lg">
-                  Mulai Pendaftaran <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
+      <RegistrationFaq items={activeFaqs} />
     </div>
   );
 };

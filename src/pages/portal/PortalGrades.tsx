@@ -5,58 +5,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { generateReportPdf } from "@/lib/generateReportPdf";
+import { DataList } from "@/components/kit";
+import { usePortalGrades } from "@/hooks/use-portal-data";
+import { useChild } from "@/hooks/use-child";
 
-interface SubjectScore { name: string; score: number; grade: string; teacher: string; tugas: number; uts: number; uas: number; praktik: number; }
-interface SemesterInfo { subjects: SubjectScore[]; rank: number; totalClass: number; hafalan: number; }
-const semesterData: Record<string, SemesterInfo> = {
-  "Ganjil 2024/2025": {
-    subjects: [
-      { name: "Matematika", score: 82, grade: "A-", teacher: "Ust. Budi", tugas: 80, uts: 78, uas: 85, praktik: 84 },
-      { name: "Bahasa Indonesia", score: 80, grade: "A-", teacher: "Ust. Siti", tugas: 78, uts: 82, uas: 80, praktik: 79 },
-      { name: "Bahasa Inggris", score: 85, grade: "A", teacher: "Miss Sarah", tugas: 84, uts: 86, uas: 85, praktik: 85 },
-      { name: "Bahasa Arab", score: 88, grade: "A", teacher: "Ust. Hamid", tugas: 86, uts: 90, uas: 88, praktik: 87 },
-      { name: "Fiqih", score: 84, grade: "A-", teacher: "Ust. Yusuf", tugas: 82, uts: 85, uas: 84, praktik: 83 },
-      { name: "Fisika", score: 75, grade: "B+", teacher: "Ust. Rudi", tugas: 74, uts: 76, uas: 75, praktik: 74 },
-      { name: "Kimia", score: 76, grade: "B+", teacher: "Ust. Dewi", tugas: 75, uts: 78, uas: 76, praktik: 74 },
-      { name: "Biologi", score: 79, grade: "B+", teacher: "Ust. Rina", tugas: 78, uts: 80, uas: 79, praktik: 78 },
-      { name: "Tafsir Al-Qur'an", score: 90, grade: "A+", teacher: "Ust. Ahmad", tugas: 88, uts: 92, uas: 90, praktik: 89 },
-      { name: "Hadits", score: 87, grade: "A", teacher: "Ust. Khaled", tugas: 85, uts: 88, uas: 87, praktik: 86 },
-    ],
-    rank: 5, totalClass: 32, hafalan: 12,
-  },
-  "Genap 2024/2025": {
-    subjects: [
-      { name: "Matematika", score: 85, grade: "A", teacher: "Ust. Budi", tugas: 83, uts: 84, uas: 87, praktik: 86 },
-      { name: "Bahasa Indonesia", score: 83, grade: "A-", teacher: "Ust. Siti", tugas: 82, uts: 84, uas: 83, praktik: 82 },
-      { name: "Bahasa Inggris", score: 87, grade: "A", teacher: "Miss Sarah", tugas: 86, uts: 88, uas: 87, praktik: 86 },
-      { name: "Bahasa Arab", score: 90, grade: "A+", teacher: "Ust. Hamid", tugas: 88, uts: 91, uas: 90, praktik: 89 },
-      { name: "Fiqih", score: 86, grade: "A", teacher: "Ust. Yusuf", tugas: 84, uts: 87, uas: 86, praktik: 85 },
-      { name: "Fisika", score: 77, grade: "B+", teacher: "Ust. Rudi", tugas: 75, uts: 78, uas: 77, praktik: 76 },
-      { name: "Kimia", score: 78, grade: "B+", teacher: "Ust. Dewi", tugas: 77, uts: 79, uas: 78, praktik: 76 },
-      { name: "Biologi", score: 81, grade: "A-", teacher: "Ust. Rina", tugas: 80, uts: 82, uas: 81, praktik: 80 },
-      { name: "Tafsir Al-Qur'an", score: 93, grade: "A+", teacher: "Ust. Ahmad", tugas: 91, uts: 94, uas: 93, praktik: 92 },
-      { name: "Hadits", score: 89, grade: "A", teacher: "Ust. Khaled", tugas: 87, uts: 90, uas: 89, praktik: 88 },
-    ],
-    rank: 4, totalClass: 32, hafalan: 13,
-  },
-  "Ganjil 2025/2026": {
-    subjects: [
-      { name: "Matematika", score: 88, grade: "A", teacher: "Ust. Budi", tugas: 86, uts: 87, uas: 90, praktik: 89 },
-      { name: "Bahasa Indonesia", score: 85, grade: "A", teacher: "Ust. Siti", tugas: 84, uts: 86, uas: 85, praktik: 84 },
-      { name: "Bahasa Inggris", score: 90, grade: "A+", teacher: "Miss Sarah", tugas: 89, uts: 91, uas: 90, praktik: 89 },
-      { name: "Bahasa Arab", score: 92, grade: "A+", teacher: "Ust. Hamid", tugas: 90, uts: 93, uas: 92, praktik: 91 },
-      { name: "Fiqih", score: 88, grade: "A", teacher: "Ust. Yusuf", tugas: 86, uts: 89, uas: 88, praktik: 87 },
-      { name: "Fisika", score: 78, grade: "B+", teacher: "Ust. Rudi", tugas: 76, uts: 79, uas: 78, praktik: 77 },
-      { name: "Kimia", score: 80, grade: "A-", teacher: "Ust. Dewi", tugas: 79, uts: 81, uas: 80, praktik: 78 },
-      { name: "Biologi", score: 83, grade: "A-", teacher: "Ust. Rina", tugas: 82, uts: 84, uas: 83, praktik: 82 },
-      { name: "Tafsir Al-Qur'an", score: 95, grade: "A+", teacher: "Ust. Ahmad", tugas: 93, uts: 96, uas: 95, praktik: 94 },
-      { name: "Hadits", score: 91, grade: "A+", teacher: "Ust. Khaled", tugas: 89, uts: 92, uas: 91, praktik: 90 },
-    ],
-    rank: 3, totalClass: 32, hafalan: 15,
-  },
-};
 
-const semesters = Object.keys(semesterData);
 
 const getGradeColor = (grade: string) => {
   if (grade.startsWith("A")) return "bg-green-100 text-green-700";
@@ -71,17 +24,23 @@ const getScoreColor = (score: number) => {
 };
 
 const PortalGrades = () => {
-  const [selectedSemester, setSelectedSemester] = useState(semesters[semesters.length - 1]);
+  const { semesters, data: semesterData } = usePortalGrades();
+  const { child } = useChild();
+  const [picked, setSelectedSemester] = useState<string | null>(null);
+  const selectedSemester = picked && semesterData[picked] ? picked : semesters[semesters.length - 1];
   const [showReport, setShowReport] = useState(false);
   const data = semesterData[selectedSemester];
+  if (!data) {
+    return <p className="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground">Belum ada nilai yang tercatat.</p>;
+  }
   const subjects = data.subjects;
   const avg = (subjects.reduce((a, b) => a + b.score, 0) / subjects.length).toFixed(1);
 
   const handleDownloadPdf = () => {
     generateReportPdf({
-      studentName: "Muhammad Azzam Ridwan",
-      nis: "2024.001",
-      kelas: "10 IPA-A",
+      studentName: child?.name ?? "-",
+      nis: child?.nis ?? "-",
+      kelas: child?.class ?? "-",
       semester: selectedSemester,
       subjects,
       avg,
@@ -137,10 +96,21 @@ const PortalGrades = () => {
       <div className="bg-card border rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b">
           <h3 className="text-sm font-semibold text-foreground">Nilai Per Mata Pelajaran</h3>
-          <p className="text-xs text-muted-foreground">Semester {selectedSemester} · Kelas 10 IPA-A</p>
+          <p className="text-xs text-muted-foreground">Semester {selectedSemester} · Kelas {child?.class ?? "-"}</p>
         </div>
-        <div className="divide-y">
-          {subjects.map((sub) => (
+        <DataList
+          rows={subjects}
+          unit="mapel"
+          filter={{
+            search: (s) => `${s.name} ${s.teacher}`,
+            searchPlaceholder: "Cari mapel / pengajar...",
+            filters: [
+              { key: "grade", label: "Predikat", get: (s) => s.grade },
+              { key: "band", label: "Rentang nilai", get: (s) => (s.score >= 90 ? "≥ 90" : s.score >= 80 ? "80–89" : s.score >= 70 ? "70–79" : "< 70") },
+              { key: "teacher", label: "Pengajar", get: (s) => s.teacher },
+            ],
+          }}
+          render={(sub) => (
             <div key={sub.name} className="flex items-center px-5 py-3.5 gap-4">
               <div className="flex-1">
                 <p className="text-sm font-medium text-foreground">{sub.name}</p>
@@ -156,8 +126,8 @@ const PortalGrades = () => {
                 {sub.grade}
               </span>
             </div>
-          ))}
-        </div>
+          )}
+        />
       </div>
 
       {/* Hafalan Progress */}
@@ -188,8 +158,8 @@ const PortalGrades = () => {
           </DialogHeader>
           <div className="space-y-4">
             <div className="bg-muted/30 rounded-xl p-4 space-y-1">
-              <p className="text-sm font-semibold text-foreground">Muhammad Azzam Ridwan</p>
-              <p className="text-xs text-muted-foreground">NIS: 2024.001 · Kelas 10 IPA-A · Semester {selectedSemester}</p>
+              <p className="text-sm font-semibold text-foreground">{child?.name ?? "-"}</p>
+              <p className="text-xs text-muted-foreground">NIS: {child?.nis ?? "-"} · Kelas {child?.class ?? "-"} · Semester {selectedSemester}</p>
             </div>
 
             <div className="border rounded-xl overflow-hidden">

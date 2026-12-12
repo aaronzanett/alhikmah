@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,16 +27,16 @@ import {
   Image,
   DollarSign,
   CreditCard,
-  Wallet,
-  Building2,
-  Smartphone,
   Copy,
-  XCircle,
   PartyPopper,
-  RotateCcw,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { loadFeeConfig, type RegistrationFeeConfig } from "@/data/registrationData";
+import { feeConfigStore, formatDateDisplay, registrationFeeFor } from "@/data/registrationData";
+import { inDays, programStateLabel, useProgramAdmissions } from "@/lib/admissions";
+import { cn } from "@/lib/utils";
+import { useStore } from "@/lib/store";
+import type { RegistrationItem } from "@/data/schoolData";
+import { api, ApiError } from "@/lib/api";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,21 +47,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Progress } from "@/components/ui/progress";
+import { PaymentFlow } from "@/components/payments/PaymentFlow";
+import { parseRupiah } from "@/lib/finance";
+import { today } from "@/lib/dates";
 
-const programOptions = [
-  { value: "tahfidz", label: "Tahfidz Al-Qur'an", desc: "Program unggulan hafalan 30 juz" },
-  { value: "regular", label: "Reguler (Nasional + Diniyah)", desc: "Kurikulum terintegrasi" },
-  { value: "bilingual", label: "Bilingual (Arab & Inggris)", desc: "Program bahasa intensif" },
-  { value: "stem", label: "STEM & Digital", desc: "Sains, teknologi, dan digital" },
-];
-
-const programNameMap: Record<string, string> = {
-  tahfidz: "Tahfidz Al-Qur'an",
-  regular: "Kurikulum Nasional + Diniyah",
-  bilingual: "Bahasa Arab & Inggris",
-  stem: "STEM & Digital",
+/**
+ * Where the visitor opened the form from, so "Kembali" returns there:
+ * the homepage program section, the homepage, or (default) the registration page.
+ */
+type FormOrigin = "programs" | "home" | "registration";
+const BACK_TARGETS: Record<FormOrigin, { to: string; label: string }> = {
+  programs: { to: "/#programs", label: "Kembali ke Program" },
+  home: { to: "/", label: "Kembali ke Beranda" },
+  registration: { to: "/registration", label: "Kembali ke Info Pendaftaran" },
 };
 
 const ACCEPTED_FORMATS = ".pdf,.jpg,.jpeg,.png,.webp";
@@ -77,21 +75,17 @@ const documentList = [
   "KTP Orang Tua/Wali",
 ];
 
-const paymentMethods = [
-  { id: "va_bca", label: "BCA Virtual Account", icon: Building2, group: "Virtual Account" },
-  { id: "va_bni", label: "BNI Virtual Account", icon: Building2, group: "Virtual Account" },
-  { id: "va_mandiri", label: "Mandiri Virtual Account", icon: Building2, group: "Virtual Account" },
-  { id: "gopay", label: "GoPay", icon: Wallet, group: "E-Wallet" },
-  { id: "ovo", label: "OVO", icon: Wallet, group: "E-Wallet" },
-  { id: "dana", label: "DANA", icon: Wallet, group: "E-Wallet" },
-  { id: "qris", label: "QRIS", icon: Smartphone, group: "QRIS" },
-];
-
-type ResultStatus = null | "success" | "failed";
+type ResultStatus = null | "success";
 
 const RegistrationForm = () => {
   const { toast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const origin = (location.state as { from?: FormOrigin } | null)?.from;
+  const back = BACK_TARGETS[origin && origin in BACK_TARGETS ? origin : "registration"];
+  const admissions = useProgramAdmissions().filter((p) => !p.orphan);
+  const openPrograms = admissions.filter((p) => p.state === "open");
   const [currentStep, setCurrentStep] = useState(1);
   const [formData, setFormData] = useState({
     program: "",
@@ -110,36 +104,49 @@ const RegistrationForm = () => {
     guardianJob: "",
     guardianAddress: "",
     agreeTerms: false,
+    // UU PDP: explicit, purpose-specific consent from the parent/guardian (Pasal 20 & 25).
+    agreePrivacy: false,
+    consentPhoto: false,
+    consentWhatsapp: true,
   });
   const [uploadedFiles, setUploadedFiles] = useState<Record<string, File>>({});
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
-  const [feeConfig, setFeeConfig] = useState<RegistrationFeeConfig>(() => loadFeeConfig());
+  const feeConfig = useStore(feeConfigStore);
   const [showExitWarning, setShowExitWarning] = useState(false);
   const [pendingExit, setPendingExit] = useState<string | null>(null);
 
-  // Payment step state
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("");
-  const [paymentProcessing, setPaymentProcessing] = useState(false);
-  const [paymentProgress, setPaymentProgress] = useState(0);
+  // Payment step: true while a VA / QR is waiting to be paid (locks going back).
+  const [paymentActive, setPaymentActive] = useState(false);
 
   // Result state
   const [resultStatus, setResultStatus] = useState<ResultStatus>(null);
   const [registrationId, setRegistrationId] = useState("");
 
-  // Reload fee config on mount
+  // formData.program / formData.wave hold ids from the PSB schedule (Admin › Info Pendaftaran).
+  const selectedProgram = admissions.find((p) => p.id === formData.program);
+  const selectedWave = selectedProgram?.waves.find((w) => w.id === formData.wave);
+  const programLabel = selectedProgram?.title ?? "-";
+
+  const chooseProgram = useCallback((id: string) => {
+    const prog = admissions.find((p) => p.id === id);
+    if (!prog || prog.state !== "open") return;
+    setFormData((prev) => ({ ...prev, program: id, wave: prog.current?.id ?? "" }));
+  }, [admissions]);
+
+  // A link from a program (homepage or schedule) preselects it once the schedule has loaded.
+  const preselected = useRef(false);
   useEffect(() => {
-    setFeeConfig(loadFeeConfig());
-  }, []);
+    const wanted = searchParams.get("program");
+    if (preselected.current || !wanted || !admissions.length) return;
+    preselected.current = true;
+    if (!formData.program) chooseProgram(wanted);
+  }, [admissions, chooseProgram, formData.program, searchParams]);
 
   // Get fee for selected program
-  const getRegistrationFee = useCallback(() => {
-    if (feeConfig.mode === "free") return null;
-    if (feeConfig.mode === "global") return feeConfig.globalAmount;
-    if (feeConfig.mode === "per-program") {
-      return feeConfig.programFees[programNameMap[formData.program] || ""] || "Rp 0";
-    }
-    return null;
-  }, [feeConfig, formData.program]);
+  const getRegistrationFee = useCallback(
+    () => registrationFeeFor(feeConfig, selectedProgram ? { id: selectedProgram.id, title: selectedProgram.title } : undefined),
+    [feeConfig, selectedProgram],
+  );
 
   const hasFee = getRegistrationFee() !== null;
 
@@ -162,7 +169,8 @@ const RegistrationForm = () => {
 
   // Track dirty form
   const isFormDirty = useCallback(() => {
-    return !!(formData.program || formData.studentName || formData.guardianName || Object.keys(uploadedFiles).length > 0);
+    // Picking a program alone is not worth a warning (it is often preselected by the link); typed data and files are.
+    return !!(formData.studentName || formData.guardianName || Object.keys(uploadedFiles).length > 0);
   }, [formData, uploadedFiles]);
 
   const handleNavigation = (to: string) => {
@@ -197,7 +205,7 @@ const RegistrationForm = () => {
   const validateStep = (step: number): boolean => {
     switch (step) {
       case 1:
-        if (!formData.program || !formData.wave) {
+        if (!selectedProgram || selectedProgram.state !== "open" || !selectedWave || selectedWave.state !== "open") {
           toast({ title: "Data Belum Lengkap", description: "Pilih program dan gelombang pendaftaran.", variant: "destructive" });
           return false;
         }
@@ -221,14 +229,8 @@ const RegistrationForm = () => {
         }
         return true;
       case 5:
-        if (!formData.agreeTerms) {
-          toast({ title: "Persetujuan Diperlukan", description: "Centang pernyataan persetujuan untuk melanjutkan.", variant: "destructive" });
-          return false;
-        }
-        return true;
-      case 6:
-        if (!selectedPaymentMethod) {
-          toast({ title: "Pilih Metode Pembayaran", description: "Pilih metode pembayaran terlebih dahulu.", variant: "destructive" });
+        if (!formData.agreeTerms || !formData.agreePrivacy) {
+          toast({ title: "Persetujuan Diperlukan", description: "Centang pernyataan data dan persetujuan pemrosesan data pribadi untuk melanjutkan.", variant: "destructive" });
           return false;
         }
         return true;
@@ -272,63 +274,83 @@ const RegistrationForm = () => {
     }
   };
 
+  /** PSB-<year>-<6 random characters>: unguessable, so no one can claim or look up other applicants' numbers. */
   const generateRegId = () => {
     const yr = new Date().getFullYear();
-    const num = Math.floor(Math.random() * 9000) + 1000;
-    return `PSB-${yr}-${num}`;
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I, easy to read out
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    return `PSB-${yr}-${Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")}`;
+  };
+
+  /**
+   * Sends the registration to the PSB committee (Admin › Pendaftaran). Uploaded files are only checked here;
+   * storing the documents themselves comes with file storage on the server.
+   */
+  const saveRegistration = async (paymentStatus: RegistrationItem["paymentStatus"]): Promise<string | null> => {
+    // Already sent (e.g. the payer switched payment method): never create a second registration.
+    if (registrationId) return registrationId;
+    const id = generateRegId();
+    const item: RegistrationItem = {
+      id,
+      studentName: formData.studentName.trim(),
+      program: selectedProgram?.title ?? formData.program,
+      wave: selectedWave?.wave ?? formData.wave,
+      guardianName: formData.guardianName.trim(),
+      guardianPhone: formData.guardianPhone.trim(),
+      guardianEmail: formData.guardianEmail.trim(),
+      prevSchool: formData.prevSchool.trim(),
+      gender: formData.gender,
+      status: "Baru Mendaftar",
+      testScore: 0,
+      registeredAt: today(),
+      birthDate: formData.birthDate,
+      address: formData.address.trim(),
+      documents: documentList.map((name) => ({ name, uploaded: !!uploadedFiles[name] })),
+      notes: [
+        formData.birthPlace && `Tempat lahir: ${formData.birthPlace}`,
+        formData.nisn && `NISN: ${formData.nisn}`,
+        formData.guardianRelation && `Hubungan wali: ${formData.guardianRelation}`,
+        formData.guardianJob && `Pekerjaan wali: ${formData.guardianJob}`,
+        `Persetujuan foto: ${formData.consentPhoto ? "ya" : "tidak"}, WhatsApp: ${formData.consentWhatsapp ? "ya" : "tidak"}`,
+      ].filter(Boolean).join("; "),
+      paymentStatus,
+    };
+    try {
+      await api("/collections/registrations/sync", { body: { upsert: [item], delete: [] } });
+      setRegistrationId(id);
+      return id;
+    } catch (err) {
+      toast({
+        title: "Pendaftaran belum terkirim",
+        description: err instanceof ApiError ? err.message : "Terjadi kesalahan. Coba lagi.",
+        variant: "destructive",
+      });
+      return null;
+    }
   };
 
   // Submit for free registration
-  const handleSubmitFree = () => {
-    if (!formData.agreeTerms) {
+  const handleSubmitFree = async () => {
+    if (!formData.agreeTerms || !formData.agreePrivacy) {
       toast({ title: "Persetujuan Diperlukan", description: "Centang persetujuan terlebih dahulu.", variant: "destructive" });
       return;
     }
-    setRegistrationId(generateRegId());
-    setResultStatus("success");
+    if (await saveRegistration("Lunas")) setResultStatus("success");
   };
 
-  // Submit with payment simulation
-  const handlePayment = () => {
-    if (!selectedPaymentMethod) {
-      toast({ title: "Pilih Metode Pembayaran", description: "Pilih metode pembayaran terlebih dahulu.", variant: "destructive" });
-      return;
+  /**
+   * Paid registration: the form is sent first (status "Belum Bayar"), then the payment is created for it.
+   * The gateway's confirmation marks the registration "Lunas" on the server.
+   */
+  const resolvePaymentReference = async () => {
+    if (!formData.agreeTerms || !formData.agreePrivacy) {
+      toast({ title: "Persetujuan Diperlukan", description: "Centang persetujuan terlebih dahulu.", variant: "destructive" });
+      return null;
     }
-    setPaymentProcessing(true);
-    setPaymentProgress(0);
-
-    // Simulate payment processing
-    const interval = setInterval(() => {
-      setPaymentProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          return 100;
-        }
-        return prev + Math.random() * 15 + 5;
-      });
-    }, 300);
-
-    setTimeout(() => {
-      clearInterval(interval);
-      setPaymentProgress(100);
-      setPaymentProcessing(false);
-
-      // 90% success rate simulation
-      const success = Math.random() > 0.1;
-      if (success) {
-        setRegistrationId(generateRegId());
-        setResultStatus("success");
-      } else {
-        setResultStatus("failed");
-      }
-    }, 3000);
+    const id = await saveRegistration("Belum Bayar");
+    return id ? { referenceId: id, verify: formData.guardianPhone } : null;
   };
-
-  const handleRetry = () => {
-    setResultStatus(null);
-    setPaymentProcessing(false);
-    setPaymentProgress(0);
-  };
+  const handlePaid = useCallback(() => setResultStatus("success"), []);
 
   const getFileIcon = (file: File) => {
     if (file.type === "application/pdf") return <File className="h-4 w-4 text-destructive" />;
@@ -360,7 +382,7 @@ const RegistrationForm = () => {
                 transition={{ duration: 0.5, ease: "easeOut" }}
                 className="text-center"
               >
-                {resultStatus === "success" ? (
+                {resultStatus === "success" && (
                   <div className="space-y-6">
                     {/* Success animation */}
                     <motion.div
@@ -408,11 +430,11 @@ const RegistrationForm = () => {
                         </div>
                         <div>
                           <p className="text-muted-foreground">Program</p>
-                          <p className="font-medium text-foreground">{programOptions.find(p => p.value === formData.program)?.label}</p>
+                          <p className="font-medium text-foreground">{programLabel}</p>
                         </div>
                         <div>
                           <p className="text-muted-foreground">Gelombang</p>
-                          <p className="font-medium text-foreground">Gelombang {formData.wave}</p>
+                          <p className="font-medium text-foreground">{selectedWave?.wave ?? "-"}</p>
                         </div>
                         <div>
                           <p className="text-muted-foreground">Status Pembayaran</p>
@@ -432,58 +454,11 @@ const RegistrationForm = () => {
                     </motion.div>
 
                     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1 }} className="flex justify-center gap-3">
-                      <Button variant="outline" onClick={() => navigate("/registration")} className="gap-1.5">
-                        <ArrowLeft className="h-4 w-4" /> Kembali ke Info Pendaftaran
+                      <Button variant="outline" onClick={() => navigate(back.to)} className="gap-1.5">
+                        <ArrowLeft className="h-4 w-4" /> {back.label}
                       </Button>
                       <Button onClick={() => navigate("/")} className="gap-1.5">
                         Halaman Utama
-                      </Button>
-                    </motion.div>
-                  </div>
-                ) : (
-                  <div className="space-y-6">
-                    {/* Failure animation */}
-                    <motion.div
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-                      className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-destructive/10"
-                    >
-                      <XCircle className="h-12 w-12 text-destructive" />
-                    </motion.div>
-
-                    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}>
-                      <h1 className="text-2xl md:text-3xl font-bold text-foreground">Pembayaran Gagal</h1>
-                      <p className="text-muted-foreground mt-2 max-w-md mx-auto">
-                        Maaf, pembayaran Anda tidak dapat diproses. Silakan coba lagi atau pilih metode pembayaran yang berbeda.
-                      </p>
-                    </motion.div>
-
-                    <motion.div
-                      initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }}
-                      className="rounded-2xl border bg-card p-6 shadow-card space-y-4"
-                    >
-                      <div className="rounded-xl bg-destructive/5 border border-destructive/20 p-4 space-y-2">
-                        <p className="text-sm font-semibold text-foreground">Kemungkinan penyebab:</p>
-                        <ul className="text-xs text-muted-foreground space-y-1.5">
-                          <li>• Saldo tidak mencukupi</li>
-                          <li>• Koneksi internet terputus</li>
-                          <li>• Timeout dari penyedia layanan pembayaran</li>
-                          <li>• Metode pembayaran sedang mengalami gangguan</li>
-                        </ul>
-                      </div>
-
-                      <p className="text-xs text-muted-foreground">
-                        Data pendaftaran Anda tetap tersimpan. Anda dapat mencoba pembayaran kembali tanpa mengisi ulang formulir.
-                      </p>
-                    </motion.div>
-
-                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.8 }} className="flex justify-center gap-3">
-                      <Button variant="outline" onClick={() => navigate("/registration")} className="gap-1.5">
-                        <ArrowLeft className="h-4 w-4" /> Kembali
-                      </Button>
-                      <Button onClick={handleRetry} className="gap-1.5">
-                        <RotateCcw className="h-4 w-4" /> Coba Lagi
                       </Button>
                     </motion.div>
                   </div>
@@ -502,8 +477,8 @@ const RegistrationForm = () => {
         <div className="mx-auto max-w-4xl px-4 lg:px-8">
           {/* Header */}
           <div className="mb-8">
-            <button onClick={() => handleNavigation("/registration")} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4">
-              <ArrowLeft className="h-4 w-4" /> Kembali ke Info Pendaftaran
+            <button type="button" onClick={() => handleNavigation(back.to)} className="mb-4 inline-flex min-h-10 items-center gap-1.5 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <ArrowLeft className="h-4 w-4" /> {back.label}
             </button>
             <h1 className="text-2xl md:text-3xl font-bold text-foreground">Formulir Pendaftaran Online</h1>
             <p className="text-muted-foreground mt-1">Isi formulir berikut untuk mendaftarkan calon santri baru.</p>
@@ -561,34 +536,73 @@ const RegistrationForm = () => {
                   <h2 className="text-lg font-bold text-foreground mb-1">Pilih Program</h2>
                   <p className="text-sm text-muted-foreground">Pilih program pendidikan yang sesuai untuk calon santri.</p>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {programOptions.map((prog) => (
-                    <button
-                      key={prog.value}
-                      onClick={() => updateField("program", prog.value)}
-                      className={`text-left rounded-xl border p-5 transition-all hover:-translate-y-0.5 ${
-                        formData.program === prog.value
-                          ? "border-primary bg-primary/5 ring-1 ring-primary"
-                          : "hover:border-primary/50 hover:shadow-card"
-                      }`}
-                    >
-                      <GraduationCap className={`h-5 w-5 mb-2 ${formData.program === prog.value ? "text-primary" : "text-muted-foreground"}`} />
-                      <p className="font-semibold text-sm text-foreground">{prog.label}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{prog.desc}</p>
-                    </button>
-                  ))}
+                {openPrograms.length === 0 && (
+                  <div className="rounded-xl border border-accent/45 bg-accent/10 p-4 text-sm text-foreground">
+                    <p className="font-semibold">Belum ada program yang membuka pendaftaran.</p>
+                    <p className="mt-1 text-foreground/75">
+                      Lihat jadwal gelombang berikutnya di{" "}
+                      <Link to="/registration#schedule" className="font-medium text-primary underline underline-offset-2">halaman pendaftaran</Link>.
+                    </p>
+                  </div>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Program pendidikan">
+                  {admissions.map((prog) => {
+                    const open = prog.state === "open";
+                    const selected = formData.program === prog.id;
+                    const hint = open && prog.current
+                      ? `${prog.current.wave} · ditutup ${inDays(prog.current.days)}`
+                      : prog.state === "upcoming" && prog.next
+                        ? `Dibuka ${formatDateDisplay(prog.next.periodStart)}`
+                        : programStateLabel[prog.state];
+                    return (
+                      <button
+                        key={prog.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={!open}
+                        onClick={() => chooseProgram(prog.id)}
+                        className={cn(
+                          "text-left rounded-xl border p-5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          selected ? "border-primary bg-primary/5 ring-1 ring-primary" : open ? "hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-card" : "cursor-not-allowed bg-muted/40 opacity-70",
+                        )}
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <GraduationCap className={cn("h-5 w-5", selected ? "text-primary" : "text-muted-foreground")} />
+                          <span className={cn(
+                            "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                            open ? "bg-success/15 text-success" : prog.state === "upcoming" ? "bg-accent/20 text-[hsl(38_70%_28%)] dark:text-accent" : "bg-muted text-foreground/60",
+                          )}>
+                            {programStateLabel[prog.state]}
+                          </span>
+                        </div>
+                        <p className="font-semibold text-sm text-foreground">{prog.title}</p>
+                        {prog.program?.description && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{prog.program.description}</p>}
+                        <p className={cn("mt-2 text-xs font-medium", open ? "text-primary" : "text-foreground/60")}>{hint}</p>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="space-y-2">
-                  <Label>Gelombang Pendaftaran <span className="text-destructive">*</span></Label>
-                  <Select value={formData.wave} onValueChange={(v) => updateField("wave", v)}>
-                    <SelectTrigger><SelectValue placeholder="Pilih gelombang" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="1">Gelombang 1 (Jan – Feb 2026)</SelectItem>
-                      <SelectItem value="2">Gelombang 2 (Mar – Apr 2026)</SelectItem>
-                      <SelectItem value="3">Gelombang 3 (Mei – Jun 2026)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                {selectedProgram && (
+                  <div className="space-y-2">
+                    <Label htmlFor="form-wave">Gelombang Pendaftaran <span className="text-destructive">*</span></Label>
+                    <Select value={formData.wave} onValueChange={(v) => updateField("wave", v)}>
+                      <SelectTrigger id="form-wave"><SelectValue placeholder="Pilih gelombang" /></SelectTrigger>
+                      <SelectContent>
+                        {selectedProgram.waves.map((w) => (
+                          <SelectItem key={w.id} value={w.id} disabled={w.state !== "open"}>
+                            {w.wave} ({formatDateDisplay(w.periodStart)} – {formatDateDisplay(w.periodEnd)}){w.state !== "open" ? ` · ${programStateLabel[w.state === "upcoming" ? "upcoming" : w.state === "closed" ? "closed" : "ended"]}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {selectedWave && (
+                      <p className="text-xs text-muted-foreground">
+                        Tes seleksi {formatDateDisplay(selectedWave.testDate)} · pengumuman {formatDateDisplay(selectedWave.resultDate)}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Registration Fee Display */}
                 {(() => {
@@ -775,7 +789,7 @@ const RegistrationForm = () => {
                     <h3 className="text-sm font-bold text-foreground">Data Santri</h3>
                     <div className="grid grid-cols-2 gap-3 text-sm">
                       <div><span className="text-muted-foreground">Nama:</span> <span className="font-medium text-foreground">{formData.studentName || "-"}</span></div>
-                      <div><span className="text-muted-foreground">Program:</span> <span className="font-medium text-foreground">{programOptions.find(p => p.value === formData.program)?.label || "-"}</span></div>
+                      <div><span className="text-muted-foreground">Program:</span> <span className="font-medium text-foreground">{programLabel}</span></div>
                       <div><span className="text-muted-foreground">TTL:</span> <span className="font-medium text-foreground">{formData.birthPlace}, {formData.birthDate || "-"}</span></div>
                       <div><span className="text-muted-foreground">Asal Sekolah:</span> <span className="font-medium text-foreground">{formData.prevSchool || "-"}</span></div>
                     </div>
@@ -829,6 +843,27 @@ const RegistrationForm = () => {
                       Saya menyatakan bahwa data yang diisi adalah benar dan bersedia mengikuti seluruh proses seleksi serta mematuhi peraturan pesantren.
                     </span>
                   </label>
+
+                  <div className="rounded-xl border bg-background p-4 space-y-3">
+                    <p className="text-xs font-semibold text-foreground">Persetujuan pemrosesan data pribadi (UU No. 27/2022)</p>
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input type="checkbox" checked={formData.agreePrivacy} onChange={(e) => updateField("agreePrivacy", e.target.checked)} className="mt-1 rounded border-input" />
+                      <span className="text-sm text-muted-foreground">
+                        <b className="text-foreground">Wajib.</b> Sebagai orang tua/wali, saya menyetujui pemrosesan data pribadi calon santri dan saya untuk keperluan
+                        seleksi, pendidikan, pengasuhan, kesehatan, dan administrasi keuangan sesuai <Link to="/privacy" target="_blank" className="underline text-primary">Kebijakan Privasi</Link>.
+                        Data pendaftar yang tidak diterima dihapus 6 bulan setelah pengumuman.
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input type="checkbox" checked={formData.consentWhatsapp} onChange={(e) => updateField("consentWhatsapp", e.target.checked)} className="mt-1 rounded border-input" />
+                      <span className="text-sm text-muted-foreground">Opsional. Kirim informasi tagihan, absensi, dan pengumuman melalui WhatsApp.</span>
+                    </label>
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input type="checkbox" checked={formData.consentPhoto} onChange={(e) => updateField("consentPhoto", e.target.checked)} className="mt-1 rounded border-input" />
+                      <span className="text-sm text-muted-foreground">Opsional. Foto ananda boleh ditampilkan di website & media sosial pondok.</span>
+                    </label>
+                    <p className="text-[11px] text-muted-foreground">Persetujuan opsional dapat ditarik kapan saja melalui Portal Wali → Privasi & Data.</p>
+                  </div>
                 </div>
               </div>
             )}
@@ -844,65 +879,33 @@ const RegistrationForm = () => {
                 {/* Amount Summary */}
                 <div className="rounded-xl border bg-primary/5 border-primary/30 p-5 flex items-center justify-between">
                   <div>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wider">Total Pembayaran</p>
+                    <p className="text-xs text-muted-foreground uppercase tracking-wider">Biaya Pendaftaran</p>
                     <p className="text-2xl font-bold text-primary mt-1">{getRegistrationFee()}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs text-muted-foreground">Program</p>
-                    <p className="text-sm font-medium text-foreground">{programOptions.find(p => p.value === formData.program)?.label}</p>
+                    <p className="text-sm font-medium text-foreground">{programLabel}</p>
                   </div>
                 </div>
 
-                {/* Payment Methods */}
-                {!paymentProcessing && (
-                  <div className="space-y-4">
-                    {["Virtual Account", "E-Wallet", "QRIS"].map((group) => {
-                      const methods = paymentMethods.filter((m) => m.group === group);
-                      return (
-                        <div key={group} className="space-y-2">
-                          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{group}</p>
-                          <div className={`grid gap-2 ${group === "QRIS" ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-3"}`}>
-                            {methods.map((method) => (
-                              <button
-                                key={method.id}
-                                onClick={() => setSelectedPaymentMethod(method.id)}
-                                className={`flex items-center gap-3 rounded-xl border p-4 transition-all text-left ${
-                                  selectedPaymentMethod === method.id
-                                    ? "border-primary bg-primary/5 ring-1 ring-primary"
-                                    : "hover:border-primary/50 hover:bg-muted/30"
-                                }`}
-                              >
-                                <method.icon className={`h-5 w-5 shrink-0 ${selectedPaymentMethod === method.id ? "text-primary" : "text-muted-foreground"}`} />
-                                <span className="text-sm font-medium text-foreground">{method.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                {registrationId && (
+                  <p className="rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                    Data pendaftaran sudah terkirim dengan nomor <span className="font-mono font-semibold text-foreground">{registrationId}</span>.
+                    Selesaikan pembayaran untuk mengonfirmasi pendaftaran. Jika belum sempat, Anda bisa melanjutkannya nanti di{" "}
+                    <Link to={`/registration?bayar=${encodeURIComponent(registrationId)}`} className="font-medium text-primary underline underline-offset-2">
+                      halaman Pendaftaran › Lanjutkan pembayaran
+                    </Link>{" "}
+                    dengan nomor ini dan nomor HP wali.
+                  </p>
                 )}
 
-                {/* Payment Processing */}
-                {paymentProcessing && (
-                  <div className="text-center space-y-4 py-8">
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-                      className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10"
-                    >
-                      <CreditCard className="h-8 w-8 text-primary" />
-                    </motion.div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Memproses Pembayaran...</p>
-                      <p className="text-xs text-muted-foreground mt-1">Mohon tunggu, jangan tutup halaman ini.</p>
-                    </div>
-                    <div className="max-w-xs mx-auto">
-                      <Progress value={Math.min(paymentProgress, 100)} className="h-2" />
-                      <p className="text-xs text-muted-foreground mt-1">{Math.min(Math.round(paymentProgress), 100)}%</p>
-                    </div>
-                  </div>
-                )}
+                <PaymentFlow
+                  purpose="registration"
+                  baseAmount={parseRupiah(getRegistrationFee())}
+                  resolveReference={resolvePaymentReference}
+                  onPaid={handlePaid}
+                  onActiveChange={setPaymentActive}
+                />
               </div>
             )}
 
@@ -911,7 +914,7 @@ const RegistrationForm = () => {
               <Button
                 variant="outline"
                 onClick={prevStep}
-                disabled={currentStep === 1 || paymentProcessing}
+                disabled={currentStep === 1 || paymentActive || (!!registrationId && currentStep === 6)}
                 className="gap-1.5"
               >
                 <ArrowLeft className="h-4 w-4" /> Sebelumnya
@@ -930,17 +933,8 @@ const RegistrationForm = () => {
                     </Button>
                   );
                 }
-                if (isPaymentStep) {
-                  return (
-                    <Button onClick={handlePayment} disabled={!selectedPaymentMethod || paymentProcessing} className="gap-1.5">
-                      {paymentProcessing ? (
-                        <>Memproses...</>
-                      ) : (
-                        <><CreditCard className="h-4 w-4" /> Bayar & Kirim</>
-                      )}
-                    </Button>
-                  );
-                }
+                // The payment step has its own actions (PaymentFlow).
+                if (isPaymentStep) return null;
                 if (canGoNext) {
                   return (
                     <Button onClick={nextStep} className="gap-1.5">

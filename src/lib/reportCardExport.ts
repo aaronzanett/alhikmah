@@ -1,7 +1,6 @@
 import {
   Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
-  AlignmentType, WidthType, BorderStyle, ShadingType,
-  Header, Footer, PageNumber, HeadingLevel,
+  AlignmentType, WidthType, BorderStyle, ShadingType, TabStopType,
 } from "docx";
 import { saveAs } from "file-saver";
 
@@ -96,12 +95,11 @@ export async function exportReportDocx(data: StudentReportData, config: ReportCo
   // Calculate column widths
   const nameColW = 3200;
   const numColW = 500;
-  const scoreColW = 900;
   const totalCols = 2 + weights.length + 1 + 1 + (config.showPercentage ? 1 : 0); // No, Name, scores..., avg, grade, %?
   const remainingW = 9360 - nameColW - numColW;
   const perCol = Math.floor(remainingW / (totalCols - 2));
 
-  const children: any[] = [];
+  const children: (Paragraph | Table)[] = [];
 
   // Header
   if (has(config, "header")) {
@@ -164,7 +162,7 @@ export async function exportReportDocx(data: StudentReportData, config: ReportCo
             new TextRun({ text: `${label}`, bold: true, size: 20, font: "Arial" }),
             new TextRun({ text: `\t: ${val}`, size: 20, font: "Arial" }),
           ],
-          tabStops: [{ type: "left" as any, position: 2400 }],
+          tabStops: [{ type: TabStopType.LEFT, position: 2400 }],
         })
       );
     }
@@ -482,7 +480,7 @@ export async function exportReportDocx(data: StudentReportData, config: ReportCo
   });
 
   const buffer = await Packer.toBlob(doc);
-  saveAs(buffer, `Rapor_${data.studentName.replace(/\s+/g, "_")}_${data.semester.replace(/[\s\/]/g, "_")}.docx`);
+  saveAs(buffer, `Rapor_${data.studentName.replace(/\s+/g, "_")}_${data.semester.replace(/[\s/]/g, "_")}.docx`);
 }
 
 // ─── PDF Export (enhanced) ───
@@ -498,7 +496,7 @@ export function exportReportPdf(data: StudentReportData, config: ReportConfig) {
   baseColWidths.push(nameW);
 
   if (has(config, "score_detail")) {
-    for (const w of weights) {
+    for (let i = 0; i < weights.length; i++) {
       baseColWidths.push(50);
     }
   }
@@ -674,7 +672,7 @@ export function exportReportPdf(data: StudentReportData, config: ReportConfig) {
     y += 24;
 
     const sigPositions: { x: number; label: string; name: string; extra?: string }[] = [];
-    let sigCount = 1 + (config.parentSignature ? 1 : 0) + (config.principalSignature ? 1 : 0);
+    const sigCount = 1 + (config.parentSignature ? 1 : 0) + (config.principalSignature ? 1 : 0);
     const sigSpacing = (pageW - 2 * margin) / sigCount;
     let sx = margin;
 
@@ -737,26 +735,10 @@ ${xrefOffset}
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `Rapor_${data.studentName.replace(/\s+/g, "_")}_${data.semester.replace(/[\s\/]/g, "_")}.pdf`;
+  a.download = `Rapor_${data.studentName.replace(/\s+/g, "_")}_${data.semester.replace(/[\s/]/g, "_")}.pdf`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
 
-// ─── localStorage helpers ───
-const STORAGE_KEY = "reportCardConfig";
-
-export function loadReportConfig(): ReportConfig | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return null;
-}
-
-export function saveReportConfig(config: ReportConfig) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-  } catch {}
-}

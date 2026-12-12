@@ -1,26 +1,15 @@
 import { motion } from "framer-motion";
 import { PiggyBank, TrendingUp, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { DataList } from "@/components/kit";
+import { usePortalSavings } from "@/hooks/use-portal-data";
+import { useChild } from "@/hooks/use-child";
+import { formatRupiah } from "@/lib/finance";
 
-interface SavingsRecord {
-  date: string;
-  description: string;
-  type: "deposit" | "withdraw";
-  amount: string;
-  balance: string;
-}
 
-const records: SavingsRecord[] = [
-  { date: "5 Mar 2026", description: "Setoran dari wali", type: "deposit", amount: "Rp 200.000", balance: "Rp 1.200.000" },
-  { date: "20 Feb 2026", description: "Setoran dari wali", type: "deposit", amount: "Rp 300.000", balance: "Rp 1.000.000" },
-  { date: "15 Feb 2026", description: "Penarikan jajan mingguan", type: "withdraw", amount: "Rp 100.000", balance: "Rp 700.000" },
-  { date: "10 Feb 2026", description: "Setoran dari wali", type: "deposit", amount: "Rp 200.000", balance: "Rp 800.000" },
-  { date: "1 Feb 2026", description: "Penarikan jajan mingguan", type: "withdraw", amount: "Rp 100.000", balance: "Rp 600.000" },
-  { date: "25 Jan 2026", description: "Setoran dari wali", type: "deposit", amount: "Rp 400.000", balance: "Rp 700.000" },
-  { date: "15 Jan 2026", description: "Penarikan jajan mingguan", type: "withdraw", amount: "Rp 100.000", balance: "Rp 300.000" },
-  { date: "5 Jan 2026", description: "Setoran awal", type: "deposit", amount: "Rp 400.000", balance: "Rp 400.000" },
-];
 
 const StudentSavings = () => {
+  const { records, balance, deposits, withdrawals, monthDeposits, monthWithdrawals } = usePortalSavings();
+  const { child } = useChild();
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
       <h2 className="text-base font-bold text-foreground">Tabungan Saya</h2>
@@ -31,8 +20,8 @@ const StudentSavings = () => {
           <PiggyBank className="h-5 w-5 text-primary-foreground/70" />
           <p className="text-primary-foreground/70 text-sm">Saldo Tabungan</p>
         </div>
-        <p className="text-3xl font-extrabold mb-1">Rp 1.200.000</p>
-        <p className="text-primary-foreground/60 text-xs">Muhammad Azzam Ridwan · NIS 2024.001</p>
+        <p className="text-3xl font-extrabold mb-1">{formatRupiah(balance)}</p>
+        <p className="text-primary-foreground/60 text-xs">{child?.name ?? "-"} · NIS {child?.nis ?? "-"}</p>
 
         <div className="grid grid-cols-2 gap-4 mt-6">
           <div className="p-3 rounded-xl bg-white/10 backdrop-blur-sm">
@@ -40,14 +29,14 @@ const StudentSavings = () => {
               <ArrowUpRight className="h-3.5 w-3.5 text-green-300" />
               <p className="text-[11px] text-primary-foreground/70">Total Setoran</p>
             </div>
-            <p className="font-bold text-sm">Rp 1.500.000</p>
+            <p className="font-bold text-sm">{formatRupiah(deposits)}</p>
           </div>
           <div className="p-3 rounded-xl bg-white/10 backdrop-blur-sm">
             <div className="flex items-center gap-1.5 mb-1">
               <ArrowDownRight className="h-3.5 w-3.5 text-red-300" />
               <p className="text-[11px] text-primary-foreground/70">Total Penarikan</p>
             </div>
-            <p className="font-bold text-sm">Rp 300.000</p>
+            <p className="font-bold text-sm">{formatRupiah(withdrawals)}</p>
           </div>
         </div>
       </div>
@@ -61,11 +50,11 @@ const StudentSavings = () => {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <p className="text-xs text-muted-foreground mb-0.5">Setoran</p>
-            <p className="text-lg font-bold text-green-600">Rp 500.000</p>
+            <p className="text-lg font-bold text-green-600">{formatRupiah(monthDeposits)}</p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground mb-0.5">Penarikan</p>
-            <p className="text-lg font-bold text-red-500">Rp 100.000</p>
+            <p className="text-lg font-bold text-red-500">{formatRupiah(monthWithdrawals)}</p>
           </div>
         </div>
       </div>
@@ -75,9 +64,19 @@ const StudentSavings = () => {
         <div className="px-5 py-3.5 border-b">
           <h3 className="text-sm font-semibold text-foreground">Riwayat Transaksi</h3>
         </div>
-        <div className="divide-y">
-          {records.map((record, i) => (
-            <div key={i} className="flex items-center px-5 py-3.5 gap-4">
+        <DataList
+          rows={records}
+          unit="transaksi"
+          filter={{
+            search: (r) => r.description,
+            searchPlaceholder: "Cari keterangan...",
+            filters: [
+              { key: "type", label: "Jenis", get: (r) => (r.type === "deposit" ? "Setoran" : "Penarikan") },
+              { key: "month", label: "Bulan", get: (r) => r.date.split(" ").slice(1).join(" ") },
+            ],
+          }}
+          render={(record) => (
+            <div className="flex items-center px-5 py-3.5 gap-4">
               <div className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${
                 record.type === "deposit" ? "bg-green-100" : "bg-red-100"
               }`}>
@@ -98,8 +97,8 @@ const StudentSavings = () => {
                 <p className="text-[10px] text-muted-foreground">Saldo: {record.balance}</p>
               </div>
             </div>
-          ))}
-        </div>
+          )}
+        />
       </div>
     </motion.div>
   );

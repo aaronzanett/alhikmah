@@ -1,7 +1,9 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { useStore } from "@/lib/store";
+import { rememberSetting, siteBrandingStore, type LogoMode, type SiteBranding } from "@/data/settingsData";
 import defaultLogo from "@/assets/logo-mockup-pesantren-alhikmah.png";
 
-export type LogoMode = "complete" | "manual";
+export type { LogoMode };
 
 export const DEFAULT_LOGO_URL = defaultLogo;
 
@@ -20,45 +22,22 @@ interface LogoState {
 
 const LogoContext = createContext<LogoState | undefined>(undefined);
 
-const STORAGE_KEY = "boardingcore_logo";
-
-interface StoredLogo {
-  logoMode: LogoMode;
-  logoUrl: string | null;
-  institutionName: string;
-  tagline: string;
-}
-
-function loadStored(): StoredLogo {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return {
-    logoMode: "manual",
-    logoUrl: null,
-    institutionName: "Pesantren Al-Hikmah",
-    tagline: "Modern Islamic Boarding School",
-  };
-}
-
+/** Logo and name come from Admin › Pengaturan (database, shared by every visitor). */
 export function LogoProvider({ children }: { children: ReactNode }) {
-  const stored = loadStored();
-  const [logoMode, setLogoMode] = useState<LogoMode>(stored.logoMode);
-  const [logoUrl, setLogoUrl] = useState<string | null>(stored.logoUrl);
-  const [institutionName, setInstitutionName] = useState(stored.institutionName);
-  const [tagline, setTagline] = useState(stored.tagline);
-
-  useEffect(() => {
-    const data: StoredLogo = { logoMode, logoUrl, institutionName, tagline };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  }, [logoMode, logoUrl, institutionName, tagline]);
-
-  return (
-    <LogoContext.Provider value={{ logoMode, logoUrl, displayLogoUrl: logoUrl || DEFAULT_LOGO_URL, institutionName, tagline, setLogoMode, setLogoUrl, setInstitutionName, setTagline }}>
-      {children}
-    </LogoContext.Provider>
-  );
+  const branding = useStore(siteBrandingStore);
+  useEffect(() => rememberSetting("site_branding", branding), [branding]);
+  const value = useMemo<LogoState>(() => {
+    const patch = (p: Partial<SiteBranding>) => siteBrandingStore.set((prev) => ({ ...prev, ...p }));
+    return {
+      ...branding,
+      displayLogoUrl: branding.logoUrl || DEFAULT_LOGO_URL,
+      setLogoMode: (logoMode) => patch({ logoMode }),
+      setLogoUrl: (logoUrl) => patch({ logoUrl }),
+      setInstitutionName: (institutionName) => patch({ institutionName }),
+      setTagline: (tagline) => patch({ tagline }),
+    };
+  }, [branding]);
+  return <LogoContext.Provider value={value}>{children}</LogoContext.Provider>;
 }
 
 export function useLogo() {

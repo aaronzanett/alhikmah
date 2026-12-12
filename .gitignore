@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local secrets
+.env
+
+# Stored automatic backups (contain personal data)
+/backups/
+
+# Vercel CLI link and build output
+.vercel

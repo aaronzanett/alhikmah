@@ -1,28 +1,21 @@
+import { useCallback, useState } from "react";
 import { motion } from "framer-motion";
+import { VirtualAccountCard } from "@/components/payments/VirtualAccountCard";
+import { useChild } from "@/hooks/use-child";
 import { CheckCircle2, AlertCircle, Clock, CreditCard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { DataList } from "@/components/kit";
+import { usePortalBills, type PortalBill as Bill } from "@/hooks/use-portal-data";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PaymentFlow } from "@/components/payments/PaymentFlow";
+import { billStore } from "@/data/financeData";
+import { paymentStore } from "@/data/schoolData";
+import { parseRupiah } from "@/lib/finance";
 
 type BillStatus = "paid" | "unpaid" | "overdue";
 
-interface Bill {
-  id: string;
-  name: string;
-  amount: string;
-  due: string;
-  status: BillStatus;
-  category: string;
-  paidAt?: string;
-}
 
-const bills: Bill[] = [
-  { id: "1", name: "SPP Maret 2026", amount: "Rp 750.000", due: "31 Mar 2026", status: "unpaid", category: "SPP" },
-  { id: "2", name: "Biaya Kitab Semester Genap", amount: "Rp 250.000", due: "15 Mar 2026", status: "unpaid", category: "Perlengkapan" },
-  { id: "3", name: "SPP Februari 2026", amount: "Rp 750.000", due: "28 Feb 2026", status: "paid", category: "SPP", paidAt: "20 Feb 2026" },
-  { id: "4", name: "Biaya Seragam", amount: "Rp 350.000", due: "15 Feb 2026", status: "paid", category: "Perlengkapan", paidAt: "10 Feb 2026" },
-  { id: "5", name: "SPP Januari 2026", amount: "Rp 750.000", due: "31 Jan 2026", status: "paid", category: "SPP", paidAt: "25 Jan 2026" },
-  { id: "6", name: "Biaya Ekskul Tahfidz", amount: "Rp 150.000", due: "10 Jan 2026", status: "overdue", category: "Ekskul" },
-];
 
 const statusConfig: Record<BillStatus, { icon: React.ElementType; label: string; bg: string; color: string }> = {
   paid: { icon: CheckCircle2, label: "Lunas", bg: "bg-green-100 text-green-700", color: "text-green-600" },
@@ -31,19 +24,26 @@ const statusConfig: Record<BillStatus, { icon: React.ElementType; label: string;
 };
 
 const PortalBills = () => {
+  const bills = usePortalBills();
+  const child = useChild();
   const { toast } = useToast();
   const totalUnpaid = bills.filter(b => b.status !== "paid").length;
 
-  const handlePay = (bill: Bill) => {
-    toast({
-      title: "Fitur Pembayaran",
-      description: `Proses pembayaran ${bill.name} akan segera tersedia via payment gateway.`,
-    });
-  };
+  const [paying, setPaying] = useState<Bill | null>(null);
+  const [locked, setLocked] = useState(false);
+
+  const handlePay = (bill: Bill) => setPaying(bill);
+  const handlePaid = useCallback(() => {
+    toast({ title: "Pembayaran diterima", description: "Terima kasih. Status tagihan sudah diperbarui." });
+    billStore.reset();
+    paymentStore.reset();
+    setPaying(null);
+  }, [toast]);
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
       <h2 className="text-base font-bold text-foreground">Tagihan & Pembayaran</h2>
+      <VirtualAccountCard nis={child.nis} />
 
       {/* Summary */}
       <div className="grid grid-cols-3 gap-3">
@@ -97,8 +97,19 @@ const PortalBills = () => {
         <div className="px-5 py-3.5 border-b">
           <h3 className="text-sm font-semibold text-foreground">Riwayat Tagihan</h3>
         </div>
-        <div className="divide-y">
-          {bills.map((bill) => {
+        <DataList
+          rows={bills}
+          unit="tagihan"
+          filter={{
+            search: (b) => `${b.name} ${b.category}`,
+            searchPlaceholder: "Cari tagihan...",
+            filters: [
+              { key: "status", label: "Status", get: (b) => statusConfig[b.status].label },
+              { key: "category", label: "Kategori", get: (b) => b.category },
+              { key: "month", label: "Bulan jatuh tempo", get: (b) => b.due.split(" ").slice(1).join(" ") },
+            ],
+          }}
+          render={(bill) => {
             const cfg = statusConfig[bill.status];
             const Icon = cfg.icon;
             return (
@@ -107,7 +118,7 @@ const PortalBills = () => {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{bill.name}</p>
                   <p className="text-[10px] text-muted-foreground">
-                    {bill.status === "paid" ? `Dibayar: ${bill.paidAt}` : `Jatuh tempo: ${bill.due}`}
+                    {bill.status === "paid" ? (bill.paidAt ? `Dibayar: ${bill.paidAt}` : "Lunas") : `Jatuh tempo: ${bill.due}`}
                   </p>
                 </div>
                 <div className="text-right shrink-0">
@@ -118,9 +129,28 @@ const PortalBills = () => {
                 </div>
               </div>
             );
-          })}
-        </div>
+          }}
+        />
       </div>
+      <Dialog open={!!paying} onOpenChange={(open) => !open && setPaying(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Bayar {paying?.name}</DialogTitle>
+            <DialogDescription>
+              {locked ? "Selesaikan pembayaran, atau tutup jendela ini dan lanjutkan nanti dari tagihan yang sama." : "Pilih metode pembayaran."}
+            </DialogDescription>
+          </DialogHeader>
+          {paying && (
+            <PaymentFlow
+              purpose="bill"
+              baseAmount={parseRupiah(paying.amount)}
+              resolveReference={async () => ({ referenceId: paying.id })}
+              onPaid={handlePaid}
+              onActiveChange={setLocked}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 };
